@@ -5,10 +5,12 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import callback from '../api/github-callback'
 import handler from '../api/workspace'
 import webhook from '../api/github-webhook'
-import { createHmac } from 'node:crypto'
+import { createHmac, randomUUID } from 'node:crypto'
 import { demo } from '../src/demo'
+import { GitHubError } from '../server/github'
+import { seal } from '../server/security'
 
-const { github } = vi.hoisted(() => ({ github: { visible: vi.fn(), exchange: vi.fn(), mint: vi.fn() } }))
+const { github } = vi.hoisted(() => ({ github: { visible: vi.fn(), exchange: vi.fn(), mint: vi.fn(), sync: vi.fn() } }))
 const database = new PGlite()
 vi.mock('../server/db', () => {
   const wrap = (connection: Pick<PGlite, 'query'>) => ({
@@ -34,7 +36,7 @@ vi.mock('../server/security', async importOriginal => {
 })
 vi.mock('../server/sync', async importOriginal => ({
   ...await importOriginal<typeof import('../server/sync')>(),
-  synchronize: async () => ({ ...demo, items: demo.items.map(item => ({ ...item, repo: 'northstar/platform-api' })), asOf: new Date().toISOString() }),
+  synchronize: github.sync,
 }))
 
 const origin = 'https://relay.example'
@@ -56,9 +58,11 @@ beforeAll(async () => {
   vi.stubEnv('GITHUB_APP_SLUG', 'relay-test')
   vi.stubEnv('GITHUB_TOKEN_ENCRYPTION_KEY', Buffer.alloc(32, 11).toString('base64'))
   await database.exec(await readFile(new URL('../server/schema.sql', import.meta.url), 'utf8'))
+  await database.exec(await readFile(new URL('../server/migrations/001-products.sql', import.meta.url), 'utf8'))
   github.visible.mockResolvedValue(new Map([[repo.id, repo]]))
   github.exchange.mockResolvedValue({ token: 'short-lived-test-token', expires: new Date(Date.now() + 60_000), userId: 42 })
   github.mint.mockResolvedValue('repository-installation-test-token')
+  github.sync.mockImplementation(async (repository: typeof repo) => ({ ...demo, items: demo.items.map(item => ({ ...item, repo: repository.full_name })), asOf: new Date().toISOString() }))
 }, 15000)
 afterAll(async () => { vi.unstubAllEnvs(); await database.close() })
 
@@ -88,7 +92,7 @@ it('serves repository choices only after the original session completes OAuth an
   expect((await request('first:session-a', { action: 'select', repositoryIds: [999], installationId: 31 })).status).toBe(403)
   expect(github.mint).not.toHaveBeenCalled()
   expect((await request('first:session-a', { action: 'select', repositoryIds: [11], installationId: 999 })).status).toBe(200)
-  expect(github.mint).toHaveBeenCalledWith(repo)
+  expect(github.mint).toHaveBeenCalledWith(repo, expect.any(AbortSignal))
   expect((await request('second:session-b')).status).toBe(401)
   expect((await (await request('first:session-a')).json()).snapshot.repositories[0].name).toBe(repo.full_name)
   const workKey = 'northstar/platform-api:issue:PLAT-142'
@@ -123,4 +127,94 @@ it('rejects unauthorized webhook bodies and records each signed delivery once', 
   expect((await send(signature)).status).toBe(200)
   const rows = await database.query('SELECT COUNT(*) as recorded FROM relay_webhook_event')
   expect(Number((rows.rows[0] as { recorded: number }).recorded)).toBe(1)
+})
+
+async function connectFixture(user: string) {
+  const id = randomUUID()
+  await database.query(`INSERT INTO relay_connection (user_id,grant_id,github_user_id,token_envelope,expires_at)
+    VALUES ($1,$2,42,$3,now()+interval '1 hour')`, [user, id, seal(`token-${user}`, `${user}:${id}`)])
+}
+
+const manyRepos = Array.from({ length: 26 }, (_, index) => ({ ...repo, id: 100 + index, full_name: `test/repo-${index}` }))
+const installed = new Map(manyRepos.map(item => [item.id, item]))
+const createProduct = (user: string, name: string, repositoryIds: number[]) => request(`${user}:session`, { action: 'create-product', name, description: 'Fictional product', color: 'teal', repositoryIds })
+
+it('selects 25 repositories and maintains many-to-many products with tenant and repository isolation', async () => {
+  await connectFixture('products-a')
+  await connectFixture('products-b')
+  github.visible.mockResolvedValue(installed)
+  const identity = 'products-a:session'
+  const ids = manyRepos.slice(0, 25).map(item => item.id)
+  expect((await request(identity, { action: 'select', repositoryIds: [...ids, 125] })).status).toBe(400)
+  expect((await request(identity, { action: 'select', repositoryIds: ids })).status).toBe(200)
+  expect((await request('products-b:session', { action: 'select', repositoryIds: [100] })).status).toBe(200)
+  const options = await (await request(identity, { action: 'repositories' })).json()
+  expect(options.limit).toBe(25)
+  expect(options.repositories.filter((item: { selected: boolean }) => item.selected)).toHaveLength(25)
+  expect((await (await request(identity)).json()).products).toEqual([])
+  expect((await createProduct('products-a', 'Unauthorized selection', [125])).status).toBe(403)
+  expect((await createProduct('products-a', 'Duplicate association', [100, 100])).status).toBe(400)
+  const first = await (await createProduct('products-a', 'Application', [100, 101])).json()
+  const second = await (await createProduct('products-a', 'Shared tooling', [100, 102])).json()
+  expect((await createProduct('products-a', 'Empty group', [])).status).toBe(200)
+  let data = await (await request(identity)).json()
+  expect(data.products).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: first.id, repositoryIds: [100, 101] }),
+    expect.objectContaining({ id: second.id, repositoryIds: [100, 102] }),
+  ]))
+  expect(data.snapshot.repositories).toHaveLength(25)
+  expect(new Set(data.snapshot.repositories.map((item: { id: number }) => item.id)).size).toBe(25)
+  expect(data.sync).toMatchObject({ ready: 1, total: 25, failed: 0 })
+  expect((await (await request('products-b:session')).json()).products).toEqual([])
+  expect((await request('products-b:session', { action: 'update-product', id: first.id, name: 'Forged edit', repositoryIds: [100] })).status).toBe(404)
+  expect((await request('products-b:session', { action: 'archive-product', id: first.id })).status).toBe(404)
+  expect((await request(identity, { action: 'archive-product', id: first.id })).status).toBe(200)
+  data = await (await request(identity)).json()
+  expect(data.products.find((item: { id: string }) => item.id === first.id)).toMatchObject({ archived: true })
+  expect((await request(identity, { action: 'restore-product', id: first.id })).status).toBe(200)
+
+  const revoked = new Map(installed)
+  revoked.delete(100)
+  github.visible.mockResolvedValue(revoked)
+  data = await (await request(identity)).json()
+  expect(data.products.find((item: { id: string }) => item.id === first.id)).toMatchObject({ archived: false, repositoryIds: [101] })
+  expect(data.snapshot.repositories.some((item: { id: number }) => item.id === 100)).toBe(false)
+  expect(data.snapshot.items).toEqual([])
+  expect(data.snapshot.activity).toEqual([])
+  expect((await request(identity, { action: 'update-product', id: second.id, name: 'Denied', repositoryIds: [100] })).status).toBe(403)
+  expect((await request(identity, { action: 'select', repositoryIds: [102] })).status).toBe(200)
+  expect((await (await request(identity)).json()).products.find((item: { id: string }) => item.id === first.id).repositoryIds).toEqual([])
+  expect((await request(identity, { action: 'disconnect' })).status).toBe(200)
+  expect((await request(identity)).status).toBe(401)
+  await connectFixture('products-a')
+  data = await (await request(identity)).json()
+  expect(data.products.every((item: { repositoryIds: number[] }) => !item.repositoryIds.length)).toBe(true)
+  expect(data.snapshot.repositories).toEqual([])
+}, 15000)
+
+it('isolates failed repository syncs and pauses the workspace when GitHub rate limits it', async () => {
+  await connectFixture('sync-a')
+  github.visible.mockResolvedValue(installed)
+  const identity = 'sync-a:session'
+  const ids = [100, 101, 102]
+  const releaseCooldown = () => database.query("UPDATE relay_connection SET next_sync_at=now()-interval '1 second' WHERE user_id='sync-a'")
+  github.sync.mockRejectedValueOnce(new GitHubError(500, false))
+  const selected = await (await request(identity, { action: 'select', repositoryIds: ids })).json()
+  expect(selected).toMatchObject({ ok: true, synced: false, remaining: 2 })
+  const calls = github.sync.mock.calls.length
+  expect((await (await request(identity, { action: 'poll' })).json()).synced).toBe(false)
+  expect(github.sync).toHaveBeenCalledTimes(calls)
+  await releaseCooldown()
+  expect((await (await request(identity, { action: 'poll' })).json()).synced).toBe(true)
+  expect(github.sync.mock.calls.at(-1)?.[0].id).toBe(101)
+  await releaseCooldown()
+  const reset = Date.now() + 15 * 60_000
+  github.sync.mockRejectedValueOnce(new GitHubError(403, true, reset))
+  expect((await (await request(identity, { action: 'poll' })).json()).retryAt).toBe(new Date(reset).toISOString())
+  const data = await (await request(identity)).json()
+  expect(data.sync).toMatchObject({ total: 3, ready: 1, failed: 2, nextAttemptAt: new Date(reset).toISOString() })
+  expect(data.snapshot.repositories.find((item: { id: number }) => item.id === 102).warnings.join()).toContain('GitHub rate limit')
+  const after = github.sync.mock.calls.length
+  expect((await (await request(identity, { action: 'sync' })).json()).synced).toBe(false)
+  expect(github.sync).toHaveBeenCalledTimes(after)
 })
