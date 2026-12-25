@@ -234,8 +234,6 @@ export default function Dashboard({ demoSnapshot, demoProducts }: { demoSnapshot
   const [tourIndex, setTourIndex] = useState(0)
   const [detail, setDetail] = useState<Work | null>(null)
   const [sampleProducts, setSampleProducts] = useState(demoProducts ?? [])
-  const productSelector = useRef<HTMLSelectElement>(null)
-  const focusProduct = useRef(false)
   const [demoOverrides, setDemoOverrides] = useState<AttributionHistory>(() => { if (!isDemo) return {}; try { return JSON.parse(localStorage.getItem('relay-demo-attribution-history') || '{}') } catch { return {} } })
   const repo = params.get('repo') || ''
   const days = [7, 30, 90].includes(Number(params.get('days'))) ? Number(params.get('days')) : 30
@@ -309,9 +307,6 @@ export default function Dashboard({ demoSnapshot, demoProducts }: { demoSnapshot
     next.delete('page')
     return next
   }, { replace: true })
-  useEffect(() => {
-    if (!collapsed && focusProduct.current) { focusProduct.current = false; productSelector.current?.focus() }
-  }, [collapsed])
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('relay-theme', theme) }, [theme])
   useEffect(() => { localStorage.setItem('relay-sidebar', collapsed ? '1' : '0') }, [collapsed])
   useEffect(() => {
@@ -323,17 +318,13 @@ export default function Dashboard({ demoSnapshot, demoProducts }: { demoSnapshot
   }, [])
   const toggleTheme = () => setTheme(theme === 'light' ? 'dark' : 'light')
   const openWork = (work: Work) => { setDialog(null); setDetail(work) }
-  const sidebar = (onNavigate: () => void, inDrawer = false) => <>
+  const sidebar = (onNavigate: () => void) => <>
     <div className="brand"><img src="/relay.svg" alt="" width="32" height="32" /><span>Relay<small>Engineering Operations</small></span></div>
     <div className="workspace-card">
       <div className="workspace"><span className="workspace-logo" aria-hidden="true">{isDemo ? 'NS' : 'GH'}</span><div><strong>{workspaceName}</strong><small>{isDemo ? 'Example workspace' : 'Private workspace'}</small></div></div>
       <div className="workspace-scopes">
-        <label className="scope-field"><span>Product</span><select ref={inDrawer ? undefined : productSelector} value={scope} onChange={event => switchProduct(event.target.value)}>
-          <option value="">All products</option>{activeProducts.map(entry => <option value={entry.id} key={entry.id}>{entry.name}</option>)}<option value={unassignedScope}>Unassigned</option>
-        </select></label>
         <Link className="manage-products" to={href('/products')} onClick={onNavigate}>Manage products</Link>
       </div>
-      {!inDrawer && collapsed && <button className="icon-button compact-product-switch" aria-label="Switch product" title="Switch product" onClick={() => { focusProduct.current = true; setCollapsed(false) }}><Boxes size={17} /></button>}
     </div>
     <nav aria-label="Main navigation">{([['Workspace', primary], ['Operations', operations], ['Administration', admin]] as const).map(([section, group]) => <div className="nav-group" key={section}><h2>{section}</h2>{group.filter(([path]) => !isDemo || path !== '/integrations').map(([path, label, Icon]) => <NavLink key={path} to={href(path)} end={path === '/'} title={label} aria-label={label} onClick={onNavigate}><Icon size={17} /><span>{label}</span></NavLink>)}</div>)}</nav>
     <div className="side-bottom">{isDemo && <><Link className="tour-button" to="/product" onClick={onNavigate}><ArrowLeft size={16} /><span>Back to Relay</span></Link><button className="tour-button" title="Take guided tour" onClick={() => { setMobile(false); setTourIndex(0); setDialog('tour') }}><Zap size={16} /><span>Take guided tour</span><ArrowUpRight size={14} /></button></>}<button className="collapse-button" onClick={() => setCollapsed(!collapsed)} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>{collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}<span>Collapse sidebar</span></button></div>
@@ -364,14 +355,22 @@ export default function Dashboard({ demoSnapshot, demoProducts }: { demoSnapshot
   return <div className={`shell ${collapsed ? 'is-collapsed' : ''}`} data-product={waylinePilot ? 'relay' : undefined} data-mode={waylinePilot ? theme : undefined}>
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">{sidebar(() => setMobile(false))}</aside>
-    {mobile && <Modal title="Navigation" close={() => setMobile(false)} drawer><div className="mobile-sidebar">{sidebar(() => setMobile(false), true)}</div></Modal>}
+    {mobile && <Modal title="Navigation" close={() => setMobile(false)} drawer><div className="mobile-sidebar">{sidebar(() => setMobile(false))}</div></Modal>}
     <div className="main-shell">
       <header className="topbar"><div className="top-left"><span className="mobile-menu"><IconButton label="Open navigation" onClick={() => setMobile(true)}><Menu size={20} /></IconButton></span><div className="breadcrumb"><span>{workspaceName}</span><ChevronRight size={13} /><strong>{scope ? `${productName} / ` : ''}{routes.find(([path]) => path === active)?.[1] || 'Workspace'}</strong></div></div>
-        <div className="top-controls"><label className="top-select"><FolderGit2 size={16} /><select aria-label="Repository" value={selectedRepo} onChange={event => filter('repo', event.target.value)}><option value="">All repositories</option>{productRepos.map(repository => <option key={repository.name}>{repository.name}</option>)}</select></label>
+        <div className="top-controls">
           <button className="top-search button" aria-label="Global search" aria-keyshortcuts="Control+K Meta+K" title="Global search (Ctrl+K)" onClick={() => { setSearch(''); setDialog('search') }}><Search size={17} /><span>Search</span>{!waylinePilot && <kbd>Ctrl K</kbd>}</button>
           <IconButton label="Notifications" onClick={() => setDialog('notifications')}><Bell size={18} /></IconButton>
           <span className="theme-control"><IconButton label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'} onClick={toggleTheme}>{theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}</IconButton></span>
           {!isDemo && <Account />}
+        </div>
+        <div className="header-scopes">
+          <label className="scope-field"><span>Product</span><span className="top-select"><Boxes size={16} aria-hidden="true" /><select aria-label="Product" value={scope} onChange={event => switchProduct(event.target.value)}>
+            <option value="">All products</option>{activeProducts.map(entry => <option value={entry.id} key={entry.id}>{entry.name}</option>)}<option value={unassignedScope}>Unassigned</option>
+          </select></span></label>
+          <label className="scope-field"><span>Repository</span><span className="top-select"><FolderGit2 size={16} aria-hidden="true" /><select aria-label="Repository" value={selectedRepo} onChange={event => filter('repo', event.target.value)}>
+            <option value="">All repositories</option>{productRepos.map(repository => <option key={repository.name}>{repository.name}</option>)}
+          </select></span></label>
         </div>
       </header>
       <main id="main" className="content">

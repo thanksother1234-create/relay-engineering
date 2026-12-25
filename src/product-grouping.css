@@ -21,10 +21,15 @@
 .scope-field textarea { resize: vertical }
 .scope-field :is(input, select, textarea):focus-visible { outline: var(--wl-ring); outline-offset: 3px }
 .manage-products { color: var(--accent); font-size: var(--wl-small); text-decoration: underline; text-underline-offset: 3px; width: fit-content; padding: 4px 0 }
-.sidebar .compact-product-switch { display: none }
 .is-collapsed .sidebar .workspace-scopes { display: none }
-.is-collapsed .sidebar .compact-product-switch { display: flex; margin: 0 auto var(--wl-2) }
 .breadcrumb strong { max-width: min(40vw, 42ch); overflow: hidden; text-overflow: ellipsis }
+.topbar .top-left, .topbar .breadcrumb, .topbar .breadcrumb strong { min-width: 0 }
+.topbar .header-scopes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wl-2); flex: 0 1 25rem; min-width: 0; padding-block: var(--wl-2) }
+.header-scopes .scope-field { font-size: 0.6875rem }
+.header-scopes .top-select { min-width: 0; max-width: none }
+.header-scopes .top-select select { width: 100%; padding-block: 0; text-overflow: ellipsis }
+.header-scopes .top-select:focus-within { outline: var(--wl-ring); outline-offset: 2px }
+.header-scopes .top-select select:focus-visible { outline: 0 }
 .product-context { overflow-wrap: anywhere; font-weight: 650 }
 
 .product-management { display: grid; gap: var(--wl-4); min-width: 0 }
@@ -52,10 +57,13 @@
 .scoped-warnings ul { padding: var(--wl-2) 0 0 var(--wl-4); list-style-type: disc }
 
 @media (max-width: 900px) {
-  .workspace-scopes select, .workspace-scopes .manage-products { min-height: var(--wl-target) }
-  .workspace-scopes .manage-products { display: inline-flex; align-items: center }
+  .workspace-scopes .manage-products { display: inline-flex; align-items: center; min-height: var(--wl-target) }
 }
 
 @media (max-width: 650px) {
+  .main-shell > .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto }
+  .topbar .header-scopes { grid-column: 1 / -1; padding-block: 0 var(--wl-1) }
+  .topbar .header-scopes .top-select select { min-height: var(--wl-target) }
+  .main-shell .content :focus-visible { scroll-margin-block-start: 8rem }
   .product-card .button, .product-editor .button, .repository-picker :is(input:not([type="checkbox"]), button) { min-height: var(--wl-target) }
 }
