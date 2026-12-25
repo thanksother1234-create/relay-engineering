@@ -1,0 +1,122 @@
+// @vitest-environment node
+import { readFile } from 'node:fs/promises'
+import { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import callback from '../api/github-callback'
+import handler from '../api/workspace'
+import webhook from '../api/github-webhook'
+import { createHmac } from 'node:crypto'
+import { demo } from '../src/demo'
+
+const { github } = vi.hoisted(() => ({ github: { visible: vi.fn(), exchange: vi.fn(), mint: vi.fn() } }))
+const database = new PGlite()
+vi.mock('../server/db', () => {
+  const wrap = (connection: Pick<PGlite, 'query'>) => ({
+    async query(sql: string, params?: unknown[]) {
+      const result = await connection.query(sql, params)
+      return { rows: result.rows, rowCount: result.rows.length || result.affectedRows }
+    },
+  })
+  return { pool: () => wrap(database), transaction: <T>(work: (client: ReturnType<typeof wrap>) => Promise<T>) => database.transaction(tx => work(wrap(tx))) }
+})
+vi.mock('../server/github', async importOriginal => ({
+  ...await importOriginal<typeof import('../server/github')>(),
+  authorizedRepositories: github.visible, exchange: github.exchange, installationToken: github.mint,
+}))
+vi.mock('../server/security', async importOriginal => {
+  const security = await importOriginal<typeof import('../server/security')>()
+  return { ...security, principal: async (request: Request) => {
+    const identity = request.headers.get('authorization')?.slice('Bearer '.length)
+    if (!identity) throw new security.HttpError(401, 'Sign in to continue.')
+    const [user, session] = identity.split(':')
+    return { user, session }
+  } }
+})
+vi.mock('../server/sync', async importOriginal => ({
+  ...await importOriginal<typeof import('../server/sync')>(),
+  synchronize: async () => ({ ...demo, items: demo.items.map(item => ({ ...item, repo: 'northstar/platform-api' })), asOf: new Date().toISOString() }),
+}))
+
+const origin = 'https://relay.example'
+const repo = { id: 11, installation: 31, full_name: 'northstar/platform-api', language: 'TypeScript', description: 'Synthetic integration repo' }
+function request(identity: string, body?: Record<string, unknown>, cookie?: string, requestOrigin = origin) {
+  return handler.fetch(new Request(origin + '/api/workspace', {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      ...(identity ? { authorization: 'Bearer ' + identity } : {}),
+      ...(body ? { 'content-type': 'application/json', origin: requestOrigin } : {}),
+      ...(cookie ? { cookie } : {}),
+    }, body: body ? JSON.stringify(body) : undefined,
+  }))
+}
+const cookie = (response: Response, name: string) => response.headers.getSetCookie().find(value => value.startsWith(name + '='))?.split(';')[0] || ''
+beforeAll(async () => {
+  vi.stubEnv('APP_ORIGIN', origin)
+  vi.stubEnv('GITHUB_APP_CLIENT_ID', 'test-client')
+  vi.stubEnv('GITHUB_APP_SLUG', 'relay-test')
+  vi.stubEnv('GITHUB_TOKEN_ENCRYPTION_KEY', Buffer.alloc(32, 11).toString('base64'))
+  await database.exec(await readFile(new URL('../server/schema.sql', import.meta.url), 'utf8'))
+  github.visible.mockResolvedValue(new Map([[repo.id, repo]]))
+  github.exchange.mockResolvedValue({ token: 'short-lived-test-token', expires: new Date(Date.now() + 60_000), userId: 42 })
+  github.mint.mockResolvedValue('repository-installation-test-token')
+}, 15000)
+afterAll(async () => { vi.unstubAllEnvs(); await database.close() })
+
+it('serves repository choices only after the original session completes OAuth and rejects forged selections', async () => {
+  expect((await request('', { action: 'authorize' })).status).toBe(401)
+  expect((await request('first:session-a', { action: 'authorize' }, undefined, 'https://outside.invalid')).status).toBe(403)
+  const start = await request('first:session-a', { action: 'authorize' })
+  expect(start.status).toBe(200)
+  expect(start.headers.get('set-cookie')).toContain('HttpOnly; SameSite=Lax; Secure')
+  const state = new URL((await start.json()).url).searchParams.get('state')
+  const path = origin + '/api/github-callback?code=code&state=' + state
+  const failed = await callback.fetch(new Request(path))
+  expect(failed.headers.get('location')).toContain('github=failed')
+  expect(github.exchange).not.toHaveBeenCalled()
+  const returned = await callback.fetch(new Request(path, { headers: { cookie: cookie(start, 'relay_oauth') } }))
+  expect(returned.headers.get('location')).toContain('github=complete')
+  expect((await callback.fetch(new Request(path, { headers: { cookie: cookie(start, 'relay_oauth') } }))).headers.get('location')).toContain('github=failed')
+  const continuation = cookie(returned, 'relay_finish')
+  expect((await request('second:session-b', { action: 'finish' }, continuation)).status).toBe(401)
+  expect((await request('first:other-session', { action: 'finish' }, continuation)).status).toBe(401)
+  expect((await request('first:session-a', { action: 'finish' }, continuation)).status).toBe(200)
+  expect((await request('first:session-a', { action: 'finish' }, continuation)).status).toBe(401)
+  expect((await request('first:session-a', { action: 'select', repositoryIds: [999], installationId: 31 })).status).toBe(403)
+  expect(github.mint).not.toHaveBeenCalled()
+  expect((await request('first:session-a', { action: 'select', repositoryIds: [11], installationId: 999 })).status).toBe(200)
+  expect(github.mint).toHaveBeenCalledWith(repo)
+  expect((await request('second:session-b')).status).toBe(401)
+  expect((await (await request('first:session-a')).json()).snapshot.repositories[0].name).toBe(repo.full_name)
+  const workKey = 'northstar/platform-api:issue:PLAT-142'
+  expect((await request('second:session-b', { action: 'classify', key: workKey, note: 'forged' })).status).toBe(401)
+  expect((await request('first:session-a', { action: 'classify', key: workKey, note: 'First note' })).status).toBe(200)
+  expect((await request('first:session-a', { action: 'classify', key: workKey, note: 'Updated note' })).status).toBe(200)
+  const classified = await (await request('first:session-a')).json()
+  expect(classified.overrides[workKey]).toEqual([
+    { note: 'First note', at: expect.any(String) },
+    { note: 'Updated note', at: expect.any(String) },
+  ])
+  github.visible.mockResolvedValueOnce(new Map())
+  expect((await (await request('first:session-a')).json()).snapshot.items).toEqual([])
+  expect((await request('first:session-a', { action: 'disconnect' })).status).toBe(200)
+  expect((await request('first:session-a')).status).toBe(401)
+  const rows = await database.query('SELECT COUNT(*) as remaining FROM relay_repository')
+  expect(Number((rows.rows[0] as { remaining: number }).remaining)).toBe(0)
+}, 15000)
+
+it('rejects unauthorized webhook bodies and records each signed delivery once', async () => {
+  const payload = JSON.stringify({ installation: { id: 31 }, repository: { id: 11 } })
+  const id = '11111111-2222-3333-4444-555555555555'
+  vi.stubEnv('GITHUB_WEBHOOK_ENABLED', 'true')
+  vi.stubEnv('GITHUB_WEBHOOK_SECRET', 'test-hook-secret')
+  const signature = 'sha256=' + createHmac('sha256', 'test-hook-secret').update(payload).digest('hex')
+  const send = (value: string) => webhook.fetch(new Request(origin + '/api/github-webhook', {
+    method: 'POST', body: payload,
+    headers: { 'x-hub-signature-256': value, 'x-github-event': 'push', 'x-github-delivery': id },
+  }))
+  expect((await send('invalid')).status).toBe(401)
+  expect((await send(signature)).status).toBe(200)
+  expect((await send(signature)).status).toBe(200)
+  const rows = await database.query('SELECT COUNT(*) as recorded FROM relay_webhook_event')
+  expect(Number((rows.rows[0] as { recorded: number }).recorded)).toBe(1)
+})

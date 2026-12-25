@@ -1,0 +1,57 @@
+# Relay · Engineering Operations
+
+Relay is a portfolio control center for engineering delivery, quality evidence and AI-agent activity. The anonymous demo uses the fictional Northstar Engineering workspace and works without sign-in or infrastructure secrets.
+
+- [Public source](https://github.com/thanksother1234-create/relay-engineering)
+- [Architecture, risk register and architecture decisions](docs/architecture.md)
+- [Design system](docs/design-system.md)
+- [Requirements, backlog and verification](docs/delivery.md)
+
+## Local development
+
+Use Node 24 and npm. Start the demo with `npm ci` and `npm run dev`. Use `npx vercel dev` for the server routes. Copy [.env.example](.env.example) to a local ignored environment file for the private workspace. Browser variables use the `VITE_` prefix. Only the Clerk publishable key belongs there.
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+## Register the GitHub App
+
+In the account that will own the app, open **Settings → Developer settings → GitHub Apps → New GitHub App**. Use the following URLs for the intended production alias. If Vercel assigns a different alias, change every URL and `APP_ORIGIN` to the same exact HTTPS origin.
+
+| Setting | Value |
+| --- | --- |
+| Homepage | `https://relay-engineering.vercel.app` |
+| Authorization callback URL | `https://relay-engineering.vercel.app/api/github-callback` |
+| Setup URL | `https://relay-engineering.vercel.app/integrations` |
+| Webhook URL | `https://relay-engineering.vercel.app/api/github-webhook` |
+| Expire user authorization tokens | Enabled |
+| Request user authorization during installation | Disabled. Relay starts its own PKCE flow. |
+| Redirect on repository changes | Optional. Relay independently verifies current access. |
+| Repository permissions | **Read-only** Metadata, Issues, Pull requests, Contents, Checks, Deployments, and Actions |
+| Account and organization permissions | None |
+| Installation scope | Own account for initial rehearsal. Choose any account when external installation is intended. |
+
+Generate a client secret and a private key in the GitHub App settings. Base64-encode the original PEM as a single value for `GITHUB_APP_PRIVATE_KEY_BASE64`. Create a separate random 32-byte base64 encryption key. Keep server values in the Vercel environment settings and use matching URLs in Clerk's production configuration.
+
+Create a Clerk application and a Neon database. Run [the schema](server/schema.sql) on the target Neon branch with a migration-role connection. Use a pooled connection for the runtime and grant its database role only the table access it needs. Before configuring production, rehearse on an isolated branch and a disposable repository using a restricted GitHub installation. The demo deployment works without private workspace configuration.
+
+1. Open **Integrations** and sign in. Select **Install GitHub App** and choose only the repositories Relay should read.
+2. Select **Connect GitHub** and finish authorization. Relay verifies the linked user and their current installation permissions using GitHub.
+3. Select up to four listed repositories and choose **Save selection and sync**. The first sync runs immediately. Relay continues polling selected repositories while the private workspace is open. `Sync now` bypasses the normal five-minute interval with a short server cooldown.
+4. Select **Disconnect GitHub** to clear imported data, local notes and Relay's access grant. GitHub installation control remains in GitHub settings. Reauthorization is required after the short-lived user grant expires.
+
+Start with polling. After verifying the HTTPS webhook endpoint, set `GITHUB_WEBHOOK_SECRET`, set `GITHUB_WEBHOOK_ENABLED=true`, and activate the webhook in GitHub. Subscribe to installation/repository changes, issues, pull requests, pull request reviews, checks, deployments, and pushes. The route verifies the raw body signature, records the delivery once, and marks repositories due for polling. The next authorized poll still checks user and repository access. Treat incoming events as invalidation signals. They do not write data to GitHub or count as delivery evidence.
+
+## CI and agent evidence
+
+**Relay CI** runs lint, strict type checking, unit and component tests, the production build, and Playwright. The workflow token has read-only repository access. It publishes a run summary with verifiable checks and keeps browser results for failed runs.
+
+**CI evidence assistant** is an optional manual workflow on `main`. It records conclusions for a completed Relay CI run. To add an OpenAI-assisted assessment, set the repository variable `RELAY_CI_ASSISTANT_ENABLED=true` and the Actions secret `RELAY_CI_OPENAI_API_KEY` on an approved account. Only step numbers and conclusion values go to the optional model. Job logs, patches, issue bodies and repository data are excluded from its prompt. The report is advisory and cannot approve, merge, deploy or comment. The default run uses deterministic evidence and does not call a model.
+
+Relay attributes work from explicit configured GitHub bot accounts, supported repository labels, or administrator-entered local evidence. An inferred issue link cites its closing reference. Earliest submitted review time, bounded snapshots, unavailable evidence and production deployment matching are documented in [the architecture notes](docs/architecture.md).

@@ -1,0 +1,17 @@
+# Requirements and delivery backlog
+
+| Priority | Workstream | Scope |
+| --- | --- | --- |
+| P0 | Anonymous portfolio demo | Responsive shell, overview, issues, board, PRs, agent activity, quality, analytics, activity and guided tour |
+| P0 | Private integration | Clerk sign-in, GitHub App installation and OAuth, user-verified repository selection, sync, disconnect |
+| P0 | Evidence CI | Static checks, domain and integration contracts, browser checks, production build |
+| P1 | Registered integration rehearsal | Configure Clerk, Neon and GitHub App for real authorized accounts and validate the complete connected flow |
+| P1 | Signed events | Activate signed HTTPS events after the connected integration rehearsal |
+| P1 | Agentic CI assistance | Run the manual evidence-summary workflow on a verified CI run. Enable the optional model step only with an approved API key |
+| P2 | Higher volume | Background sync jobs, webhook retention, runtime database role hardening, and coverage for larger repository histories |
+
+The hosted demo ships with fake data. Provider credentials and live workspace validation are tracked independently of demo readiness.
+
+## Local verification
+
+Passed lint, strict TypeScript, 9 Vitest tests, production build, and 8 Playwright tests. Browser verification exercised 320, 390, 768, 1024, 1440, and 1920 pixel layouts plus keyboard search, mobile navigation, and theme persistence. The disposable database tests exercised forged repository selections, OAuth state and replay, wrong-session completion, workspace isolation, disconnect, attribution history, and signed webhook deduplication. Live provider credentials are still required for the hosted connection rehearsal.

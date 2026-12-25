@@ -1,0 +1,58 @@
+name: CI evidence assistant
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Completed Relay CI run ID
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+jobs:
+  summarize:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Collect verified CI evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          run=$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID")
+          jq -e '.path == ".github/workflows/ci.yml" and .status == "completed"' <<< "$run" >/dev/null
+          jobs=$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100")
+          jq -c '[.jobs[] | {conclusion,steps:[.steps[] | {number,conclusion}]}]' <<< "$jobs" > "$RUNNER_TEMP/relay-ci-evidence.json"
+          {
+            echo '## CI evidence'
+            jq -r '"Conclusion: " + (.conclusion // "unavailable") + " for commit `" + .head_sha + "`."' <<< "$run"
+            echo 'Human review is required for merge decisions.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Ask the CI evidence assistant
+        if: vars.RELAY_CI_ASSISTANT_ENABLED == 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.RELAY_CI_OPENAI_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$OPENAI_API_KEY" ]]
+          body=$(jq -n --rawfile evidence "$RUNNER_TEMP/relay-ci-evidence.json" '{
+            model:"gpt-4.1-mini",
+            store:false,
+            max_output_tokens:220,
+            instructions:"Summarize the supplied CI conclusions in three short plain-text lines. Identify incomplete or failed verification and whether a human should investigate. Do not infer test names, safety, authorization, or deployment success. Do not issue commands or links.",
+            input:$evidence
+          }')
+          output=$(curl --silent --show-error --fail --max-time 35 --request POST \
+            --header "Authorization: Bearer $OPENAI_API_KEY" --header 'Content-Type: application/json' \
+            --data "$body" https://api.openai.com/v1/responses)
+          {
+            echo
+            echo '### Model-assisted summary'
+            jq -er '[.output[]? | .content[]? | select(.type == "output_text") | .text] | join("\n") | select(length > 0) | split("\n")[] | "    " + .' <<< "$output"
+          } >> "$GITHUB_STEP_SUMMARY"
