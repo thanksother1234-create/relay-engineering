@@ -51,6 +51,34 @@ test('keyboard search and repository filters retain focus and navigation context
   await expect(page.getByRole('cell', { name: 'risk-engine', exact: true })).toHaveCount(0)
 })
 
+test('Wayline pilot keeps filters, density and detail keyboard navigation in dark mode', async ({ page }) => {
+  await page.goto('/demo')
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click()
+  const pilot = page.locator('[data-product="relay"]')
+  await expect(pilot).toHaveAttribute('data-mode', 'dark')
+  await page.getByRole('combobox', { name: 'Date range' }).selectOption('7')
+  await expect(page.getByRole('button', { name: /Merged pull requests.*last 7 days/ })).toBeVisible()
+  await page.getByRole('button', { name: /^Open issues/ }).click()
+
+  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('Blocked')
+  await page.getByRole('combobox', { name: 'Priority', exact: true }).selectOption('Critical')
+  await page.getByRole('button', { name: 'Compact' }).click()
+  await expect(page.getByRole('button', { name: 'Compact' })).toHaveAttribute('aria-pressed', 'true')
+  expect(new URL(page.url()).searchParams.get('stage')).toBe('Blocked')
+  const results = page.getByRole('region', { name: 'Backlog results' })
+  await expect(results.getByRole('table', { name: 'Backlog work items' }).getByRole('row')).toHaveCount(2)
+  const issue = results.getByRole('button', { name: /PLAT-142/ })
+  await issue.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog').getByRole('heading', { name: /settlement retry/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(issue).toBeFocused()
+
+  await page.getByRole('navigation').getByRole('link', { name: 'Pull requests' }).click()
+  await expect(pilot).toHaveCount(0)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+})
+
 test('signed-out workspace routes present the product page instead of demo records', async ({ page }) => {
   for (const route of ['/workspace', '/backlog', '/integrations']) {
     await page.goto(route)
