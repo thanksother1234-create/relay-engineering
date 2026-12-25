@@ -23,4 +23,4 @@ Browser checks use Chromium on Windows. Signed-in provider behavior, Safari, Fir
 
 ## Rollback
 
-Close the draft to discard the pilot. Following a future merge, revert the pilot commit to restore the prior presentation. The review branch is excluded from Git-based Vercel deployments by name in `vercel.json`.
+Close the draft to discard the pilot. Following a future merge, revert the PR to restore the prior presentation. The review branch is excluded from Git-based Vercel deployments by name in `vercel.json`.

@@ -61,6 +61,8 @@
 .shell[data-product="relay"] :is(.bar-human, .chart-legend span:first-child i) { background: var(--accent) }
 .shell[data-product="relay"] :is(.bar-agent, .chart-legend span + span i) { background: var(--wl-info) }
 
+.backlog-panel { overflow: clip }
+
 .backlog-panel .filters {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr));
@@ -80,6 +82,8 @@
 
 .backlog-panel .filters :is(select, .search-field, .button) { border-radius: var(--wl-radius) }
 .backlog-panel .search-field input { width: 100% }
+.backlog-panel .work-filter select { width: 100%; min-width: 0 }
+.backlog-panel .table-wrap { position: relative }
 .backlog-panel .table-wrap :is(th, td) { padding: var(--wl-row) var(--wl-3) }
 .backlog-panel .table-wrap.compact td { padding-block: var(--wl-1) }
 .backlog-panel .table-wrap th { color: var(--ink); font-size: 0.75rem }
@@ -99,6 +103,7 @@
   .backlog-panel .table-wrap :is(table, tbody) { display: block }
   .backlog-panel .table-wrap thead {
     position: absolute;
+    inset: 0 auto auto 0;
     width: 1px;
     height: 1px;
     overflow: hidden;

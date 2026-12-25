@@ -11,7 +11,7 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
     for (const [route, title] of [['/demo', 'Engineering overview'], ['/demo/backlog', 'Backlog'], ['/demo/board', 'Delivery board']]) {
       await page.goto(route)
       await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${route} at ${width}px`).toBeLessThanOrEqual(width)
     }
     await page.getByRole('combobox', { name: 'Board stage' }).selectOption('Blocked')
     await expect(page.getByRole('button', { name: /PLAT-142/ }).first()).toBeVisible()
