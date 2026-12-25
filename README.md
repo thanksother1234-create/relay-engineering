@@ -22,12 +22,12 @@ npm run test:e2e
 
 ## Register the GitHub App
 
-In the account that will own the app, open **Settings → Developer settings → GitHub Apps → New GitHub App**. Use the following URLs for the intended production alias. If Vercel assigns a different alias, change every URL and `APP_ORIGIN` to the same exact HTTPS origin.
+The [Relay Engineering for Northstar GitHub App](https://github.com/settings/apps/relay-engineering-for-northstar) is registered for the portfolio owner. To register a separate copy, open **Settings → Developer settings → GitHub Apps → New GitHub App**. Use the following URLs for the intended production alias. If Vercel assigns a different alias, change every URL and `APP_ORIGIN` to the same exact HTTPS origin.
 
 | Setting | Value |
 | --- | --- |
 | Homepage | `https://relay-engineering.vercel.app` |
-| Authorization callback URL | `https://relay-engineering.vercel.app/api/github-callback` |
+| Authorization callback URL | `https://relay-engineering.vercel.app/api/github-callback` with exact matching |
 | Setup URL | `https://relay-engineering.vercel.app/integrations` |
 | Webhook URL | `https://relay-engineering.vercel.app/api/github-webhook` |
 | Expire user authorization tokens | Enabled |
