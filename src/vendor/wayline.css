@@ -1,0 +1,100 @@
+/* Wayline 1.0.0 | place data-product and data-mode on the same root */
+:root,
+[data-mode] {
+  --wl-paper: #ffffff;
+  --wl-canvas: #f7f9fa;
+  --wl-soft: #eef2f4;
+  --wl-text: #14252b;
+  --wl-muted: #51636e;
+  --wl-border: #d9e1e5;
+  --wl-control: #74848b;
+  --wl-success: #146741;
+  --wl-warning: #885000;
+  --wl-danger: #b32639;
+  --wl-info: #225fa6;
+  --wl-focus: #1560ce;
+  --wl-on-accent: white;
+  --wl-accent: var(--wl-day, #006c60);
+  --wl-shadow: 0 10px 32px #0b232520;
+  --wl-scrim: #04161999;
+  --wl-1: 0.25rem;
+  --wl-2: 0.5rem;
+  --wl-3: 0.75rem;
+  --wl-4: 1rem;
+  --wl-5: 1.5rem;
+  --wl-6: 2rem;
+  --wl-7: 3rem;
+  --wl-small: 0.8125rem;
+  --wl-label: 0.875rem;
+  --wl-body: 1rem;
+  --wl-title: 1.5rem;
+  --wl-display: clamp(2rem, 4vw, 3.75rem);
+  --wl-sans: system-ui, sans-serif;
+  --wl-mono: ui-monospace, monospace;
+  --wl-heading: var(--wl-sans);
+  --wl-leading: 1.55;
+  --wl-measure: 65ch;
+  --wl-max: 72rem;
+  --wl-gutter: clamp(1rem, 4vw, 3.5rem);
+  --wl-target: 2.75rem;
+  --wl-row: 1rem;
+  --wl-radius: 0.5rem;
+  --wl-panel: 1rem;
+  --wl-pill: 100rem;
+  --wl-fast: 140ms;
+  --wl-slow: 240ms;
+  --wl-ease: cubic-bezier(0.2, 0, 0, 1);
+  --wl-ring: 3px solid var(--wl-focus);
+  color-scheme: light;
+}
+[data-product="portfolio"] {
+  --wl-day: #006c60;
+  --wl-night: #67e2c7;
+  --wl-row: 1.125rem;
+}
+[data-product="relay"] {
+  --wl-day: #4846ba;
+  --wl-night: #b7baff;
+  --wl-row: 0.625rem;
+}
+[data-product="gridiron"] {
+  --wl-day: #136537;
+  --wl-night: #89e7a3;
+  --wl-row: 0.875rem;
+}
+[data-product="optimizer"] {
+  --wl-day: #924600;
+  --wl-night: #ffc074;
+  --wl-row: 0.75rem;
+}
+[data-product="atlas"] {
+  --wl-day: #854435;
+  --wl-night: #ffb29c;
+  --wl-row: 1.25rem;
+  --wl-heading: Georgia, serif;
+}
+[data-mode="dark"] {
+  color-scheme: dark;
+  --wl-paper: #19292f;
+  --wl-canvas: #0f1c21;
+  --wl-soft: #24383e;
+  --wl-text: #f1f7f7;
+  --wl-muted: #b1c4ca;
+  --wl-border: #374d55;
+  --wl-control: #90a6ae;
+  --wl-accent: var(--wl-night, #67e2c7);
+  --wl-on-accent: #0d2026;
+  --wl-focus: #89caff;
+  --wl-success: #79dfa7;
+  --wl-warning: #ffd183;
+  --wl-danger: #ff9daa;
+  --wl-info: #99ccff;
+  --wl-shadow: 0 10px 32px #0005;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  [data-mode] {
+    --wl-fast: 0ms;
+    --wl-slow: 0ms;
+  }
+}

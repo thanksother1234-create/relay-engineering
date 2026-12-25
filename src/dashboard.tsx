@@ -46,8 +46,12 @@ function IconButton({ label, children, onClick }: { label: string; children: Rea
 function Modal({ title, close, children, drawer = false }: { title: string; close: () => void; children: ReactNode; drawer?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { const dialog = ref.current; dialog?.showModal(); dialog?.querySelector<HTMLElement>('[data-dialog-autofocus]')?.focus(); return () => dialog?.close() }, [])
-  return <dialog ref={ref} className={drawer ? 'drawer' : 'modal'} aria-label={title} onCancel={close} onClick={event => { if (event.target === event.currentTarget) close() }}>
-    <div className="dialog-body"><div className="panel-head"><h2>{title}</h2><IconButton label="Close dialog" onClick={close}><X size={18} /></IconButton></div>{children}</div>
+  const dismiss = () => {
+    ref.current?.close()
+    close()
+  }
+  return <dialog ref={ref} className={drawer ? 'drawer' : 'modal'} aria-label={title} onCancel={event => { event.preventDefault(); dismiss() }} onClick={event => { if (event.target === event.currentTarget) dismiss() }}>
+    <div className="dialog-body"><div className="panel-head"><h2>{title}</h2><IconButton label="Close dialog" onClick={dismiss}><X size={18} /></IconButton></div>{children}</div>
   </dialog>
 }
 function Timeline({ entries }: { entries: Evidence[] }) {
@@ -74,12 +78,12 @@ function WorkDetails({ work, items, open, close, asOf, override, setOverride }: 
     </div>
   </Modal>
 }
-function Table({ items, open, compact, asOf }: { items: Work[]; open: (work: Work) => void; compact: boolean; asOf: string }) {
-  return items.length ? <div className={`table-wrap ${compact ? 'compact' : ''}`}><table><thead><tr><th scope="col">Work item</th><th scope="col">Status</th><th scope="col">Priority</th><th scope="col">Assignee</th><th scope="col">Repository</th><th scope="col">Labels</th><th scope="col">Linked work</th><th scope="col">CI</th><th scope="col">Updated</th></tr></thead>
+function Table({ items, open, compact, asOf, backlog }: { items: Work[]; open: (work: Work) => void; compact: boolean; asOf: string; backlog: boolean }) {
+  return items.length ? <div className={`table-wrap ${compact ? 'compact' : ''}`} role={backlog ? 'region' : undefined} aria-label={backlog ? 'Backlog results' : undefined} tabIndex={backlog ? 0 : undefined}><table aria-label={backlog ? 'Backlog work items' : undefined}><thead><tr><th scope="col">Work item</th><th scope="col">Status</th><th scope="col">Priority</th><th scope="col">Assignee</th><th scope="col">Repository</th><th scope="col">Labels</th><th scope="col">Linked work</th><th scope="col">CI</th><th scope="col">Updated</th></tr></thead>
     <tbody>{items.map(work => <tr key={`${work.repo}-${work.id}`}><td data-label="Work item"><button className="work-link" onClick={() => open(work)}><span className="work-key">{work.id}</span>{work.title}</button></td><td data-label="Status"><Badge>{work.stage}</Badge></td><td data-label="Priority"><Badge>{work.priority}</Badge></td><td data-label="Assignee"><span className="assignee"><span className="avatar mini">{initials(work.owner)}</span>{work.owner}</span></td><td data-label="Repository">{work.repo}</td><td data-label="Labels">{work.labels.join(', ') || '—'}</td><td data-label="Linked work">{work.linked || '—'}</td><td data-label="CI"><Badge>{work.check}</Badge></td><td data-label="Updated"><time title={timestamp(work.updated)}>{elapsed(work.updated, asOf) < 1 ? 'Today' : date(work.updated)}</time></td></tr>)}</tbody>
   </table></div> : <Empty title="No matching work" detail="Try a different query or clear the filters." />
 }
-function WorkList({ items, open, asOf }: { items: Work[]; open: (work: Work) => void; asOf: string }) {
+function WorkList({ items, open, asOf, backlog }: { items: Work[]; open: (work: Work) => void; asOf: string; backlog: boolean }) {
   const [params, setParams] = useSearchParams()
   const change = (key: string, value: string) => setParams(previous => {
     const next = new URLSearchParams(previous)
@@ -98,13 +102,26 @@ function WorkList({ items, open, asOf }: { items: Work[]; open: (work: Work) => 
   filtered.sort((a, b) => sort === 'oldest' ? a.updated.localeCompare(b.updated) : sort === 'priority' ? ['Critical', 'High', 'Medium', 'Low', 'Unspecified'].indexOf(a.priority) - ['Critical', 'High', 'Medium', 'Low', 'Unspecified'].indexOf(b.priority) : b.updated.localeCompare(a.updated))
   const count = Math.max(1, Math.ceil(filtered.length / 8))
   const page = Math.min(Math.max(1, Number(selected('page')) || 1), count)
-  return <section className="panel">
+  const filters = [
+    ['stage', 'Status', 'Any status', stages],
+    ['priority', 'Priority', 'Any priority', ['Critical', 'High', 'Medium', 'Low', 'Unspecified']],
+    ['label', 'Label', 'Any label', [...new Set(items.flatMap(item => item.labels))]],
+    ['author', 'Author', 'Any author', [...new Set(items.map(item => item.author))]],
+    ['ci', 'CI', 'Any result', ['Passed', 'Failed', 'Running', 'Unavailable']],
+  ] as const
+  return <section className={backlog ? 'panel backlog-panel' : 'panel'}>
     <div className="filters"><label className="search-field"><Search size={16} /><input aria-label="Filter work" placeholder="Search by key or summary" value={selected('q')} onChange={event => change('q', event.target.value)} /></label>
-      {([['stage', 'Status', stages], ['priority', 'Priority', ['Critical', 'High', 'Medium', 'Low', 'Unspecified']], ['label', 'Label', [...new Set(items.flatMap(item => item.labels))]], ['author', 'Author', [...new Set(items.map(item => item.author))]], ['ci', 'CI', ['Passed', 'Failed', 'Running', 'Unavailable']]] as const).map(([name, title, values]) => <select key={name} aria-label={title} value={selected(name)} onChange={event => change(name, event.target.value)}><option value="">All {title.toLowerCase()}</option>{values.map(value => <option key={value}>{value}</option>)}</select>)}
-      <select aria-label="Sort issues" value={sort} onChange={event => change('sort', event.target.value)}><option value="">Recently updated</option><option value="oldest">Oldest update</option><option value="priority">Highest priority</option></select>
+      {filters.map(([name, title, any, values]) => <label className="work-filter" key={name}>
+        <span hidden={!backlog}>{title}</span>
+        <select aria-label={title} value={selected(name)} onChange={event => change(name, event.target.value)}>
+          <option value="">{backlog ? any : `All ${title.toLowerCase()}`}</option>
+          {values.map(value => <option key={value}>{value}</option>)}
+        </select>
+      </label>)}
+      <label className="work-filter"><span hidden={!backlog}>Sort</span><select aria-label="Sort issues" value={sort} onChange={event => change('sort', event.target.value)}><option value="">Recently updated</option><option value="oldest">Oldest update</option><option value="priority">Highest priority</option></select></label>
       <button className="button" aria-pressed={selected('density') === 'compact'} onClick={() => change('density', selected('density') ? '' : 'compact')}><List size={15} /> Compact</button>
     </div>
-    <Table items={filtered.slice((page - 1) * 8, page * 8)} open={open} compact={selected('density') === 'compact'} asOf={asOf} />
+    <Table items={filtered.slice((page - 1) * 8, page * 8)} open={open} compact={selected('density') === 'compact'} asOf={asOf} backlog={backlog} />
     <div className="pagination"><span>{filtered.length} work items · Page {page} of {count}</span><div className="row"><button className="icon-button" aria-label="Previous page" disabled={page === 1} onClick={() => change('page', String(page - 1))}><ChevronLeft size={16} /></button><button className="icon-button" aria-label="Next page" disabled={page === count} onClick={() => change('page', String(page + 1))}><ChevronRight size={16} /></button></div></div>
   </section>
 }
@@ -276,14 +293,15 @@ export default function Dashboard({ demoSnapshot }: { demoSnapshot?: Snapshot })
     if (!isDemo) { await identity.request({ action: 'classify', key, note }); await query.refetch(); return }
     const next = { ...demoOverrides, [key]: [...(demoOverrides[key] || []), { note: note.trim(), at: new Date().toISOString() }] }; setDemoOverrides(next); localStorage.setItem('relay-demo-attribution-history', JSON.stringify(next))
   }
-  return <div className={`shell ${collapsed ? 'is-collapsed' : ''}`}>
+  const waylinePilot = active === '/' || active === '/backlog'
+  return <div className={`shell ${collapsed ? 'is-collapsed' : ''}`} data-product={waylinePilot ? 'relay' : undefined} data-mode={waylinePilot ? theme : undefined}>
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">{sidebar(() => setMobile(false))}</aside>
     {mobile && <Modal title="Navigation" close={() => setMobile(false)} drawer><div className="mobile-sidebar">{sidebar(() => setMobile(false))}</div></Modal>}
     <div className="main-shell">
       <header className="topbar"><div className="top-left"><span className="mobile-menu"><IconButton label="Open navigation" onClick={() => setMobile(true)}><Menu size={20} /></IconButton></span><div className="breadcrumb"><span>{workspaceName}</span><ChevronRight size={13} /><strong>{routes.find(([path]) => path === active)?.[1] || 'Workspace'}</strong></div></div>
         <div className="top-controls"><label className="top-select"><FolderGit2 size={16} /><select aria-label="Repository" value={selectedRepo} onChange={event => filter('repo', event.target.value)}><option value="">All repositories</option>{snapshot?.repositories.map(repository => <option key={repository.name}>{repository.name}</option>)}</select></label>
-          <button className="top-search button" aria-label="Global search" onClick={() => { setSearch(''); setDialog('search') }}><Search size={17} /><span>Search</span><kbd>Ctrl K</kbd></button>
+          <button className="top-search button" aria-label="Global search" aria-keyshortcuts="Control+K Meta+K" title="Global search (Ctrl+K)" onClick={() => { setSearch(''); setDialog('search') }}><Search size={17} /><span>Search</span>{!waylinePilot && <kbd>Ctrl K</kbd>}</button>
           <IconButton label="Notifications" onClick={() => setDialog('notifications')}><Bell size={18} /></IconButton>
           <span className="theme-control"><IconButton label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'} onClick={toggleTheme}>{theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}</IconButton></span>
           {!isDemo && <Account />}
@@ -299,7 +317,7 @@ export default function Dashboard({ demoSnapshot }: { demoSnapshot?: Snapshot })
         {snapshot?.warnings.map(warning => <div key={warning} className="notice"><CircleAlert size={17} />{warning}</div>)}
         {!isDemo && query.isPending && active !== '/integrations' && <div className="skeleton" role="status" aria-label="Loading workspace" />}
         {showData && active === '/' && <Overview snapshot={{ ...snapshot, repositories: snapshot.repositories.filter(repository => !selectedRepo || repository.name === selectedRepo) }} items={items} days={days} open={openWork} link={link} />}
-        {showData && (active === '/backlog' || active === '/pulls') && <WorkList items={items.filter(work => work.kind === (active === '/backlog' ? 'issue' : 'pull'))} open={openWork} asOf={snapshot.asOf} />}
+        {showData && (active === '/backlog' || active === '/pulls') && <WorkList items={items.filter(work => work.kind === (active === '/backlog' ? 'issue' : 'pull'))} open={openWork} asOf={snapshot.asOf} backlog={active === '/backlog'} />}
         {showData && active === '/board' && <Board items={items} open={openWork} />}
         {showData && active === '/analytics' && <Analytics items={items} asOf={snapshot.asOf} days={days} />}
         {showData && (active === '/quality' || active === '/agents') && <Operations items={items} asOf={snapshot.asOf} open={openWork} agent={active === '/agents'} overrides={overrides} />}

@@ -1,0 +1,143 @@
+.shell[data-product="relay"] {
+  --page: var(--wl-canvas);
+  --panel: var(--wl-paper);
+  --soft: var(--wl-soft);
+  --ink: var(--wl-text);
+  --muted: var(--wl-muted);
+  --line: var(--wl-border);
+  --accent: var(--wl-accent);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  --shadow: none;
+  --blue-ink: var(--wl-info);
+  --green-ink: var(--wl-success);
+  --orange-ink: var(--wl-warning);
+  --red-ink: var(--wl-danger);
+  --blue-bg: color-mix(in srgb, var(--blue-ink) 10%, var(--panel));
+  --green-bg: color-mix(in srgb, var(--green-ink) 10%, var(--panel));
+  --orange-bg: color-mix(in srgb, var(--orange-ink) 10%, var(--panel));
+  --red-bg: color-mix(in srgb, var(--red-ink) 10%, var(--panel));
+  --gray-bg: var(--soft);
+  --gray-ink: var(--muted);
+  background: var(--page);
+  color: var(--ink);
+}
+
+.shell[data-product="relay"] :focus-visible {
+  outline: var(--wl-ring);
+  outline-offset: 3px;
+  scroll-margin-block: 5rem 1rem;
+}
+
+.shell[data-product="relay"] .search-field:focus-within {
+  outline: var(--wl-ring);
+  outline-offset: 3px;
+}
+
+.shell[data-product="relay"] .search-field input:focus-visible { outline: 0 }
+.shell[data-product="relay"] .table-wrap:focus-visible { outline-offset: -3px }
+
+.shell[data-product="relay"] .content { padding-block-start: var(--wl-5) }
+.shell[data-product="relay"] .panel { border-radius: var(--wl-panel) }
+.shell[data-product="relay"] .panel-head { padding-inline: var(--wl-4) }
+.shell[data-product="relay"] .top-select,
+.shell[data-product="relay"] .content :is(select, .search-field) { border-color: var(--wl-control) }
+
+.shell[data-product="relay"] .button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--wl-on-accent);
+}
+
+.shell[data-product="relay"] .button.primary:hover { text-decoration: underline }
+.shell[data-product="relay"] .freshness { margin-block-end: var(--wl-4) }
+.shell[data-product="relay"] .badge { border-radius: var(--wl-pill) }
+
+.shell[data-product="relay"] :is(.dashboard-grid, .kpi-grid) { gap: var(--wl-3) }
+.shell[data-product="relay"] .kpi { padding: var(--wl-3) var(--wl-4) }
+.shell[data-product="relay"] .kpi strong { font-size: 1.875rem }
+.shell[data-product="relay"] .kpi-name { font-size: var(--wl-small) }
+.shell[data-product="relay"] .dashboard-grid :is(h2, p) { overflow-wrap: anywhere }
+.shell[data-product="relay"] .health-list button { padding-block: var(--wl-row) }
+.shell[data-product="relay"] :is(.bar-human, .chart-legend span:first-child i) { background: var(--accent) }
+.shell[data-product="relay"] :is(.bar-agent, .chart-legend span + span i) { background: var(--wl-info) }
+
+.backlog-panel { overflow: clip }
+
+.backlog-panel .filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--wl-2) var(--wl-3);
+  padding: var(--wl-4);
+}
+
+.backlog-panel .work-filter {
+  display: grid;
+  gap: var(--wl-1);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--wl-small);
+  font-weight: 650;
+}
+
+.backlog-panel .filters :is(select, .search-field, .button) { border-radius: var(--wl-radius) }
+.backlog-panel .search-field input { width: 100% }
+.backlog-panel .work-filter select { width: 100%; min-width: 0 }
+.backlog-panel .table-wrap { position: relative }
+.backlog-panel .table-wrap :is(th, td) { padding: var(--wl-row) var(--wl-3) }
+.backlog-panel .table-wrap.compact td { padding-block: var(--wl-1) }
+.backlog-panel .table-wrap th { color: var(--ink); font-size: 0.75rem }
+.backlog-panel .table-wrap td { overflow-wrap: anywhere }
+.backlog-panel .table-wrap tbody tr:hover,
+.backlog-panel .table-wrap tbody tr:focus-within { background: var(--accent-soft) }
+.backlog-panel .table-wrap td:first-child { width: 28% }
+.backlog-panel .work-link { font-size: var(--wl-small) }
+
+@media (max-width: 760px) {
+  .backlog-panel .filters { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .backlog-panel .search-field { grid-column: 1 / -1 }
+  .backlog-panel .filters :is(.button, select, input),
+  .backlog-panel .pagination .icon-button,
+  .backlog-panel .work-link { min-height: var(--wl-target) }
+
+  .backlog-panel .table-wrap :is(table, tbody) { display: block }
+  .backlog-panel .table-wrap thead {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .backlog-panel .table-wrap tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--wl-1) var(--wl-3);
+    padding: var(--wl-2) var(--wl-4);
+    border-top: 1px solid var(--line);
+  }
+
+  .backlog-panel .table-wrap td,
+  .backlog-panel .table-wrap.compact td { width: auto; min-width: 0; border: 0; padding: var(--wl-1) 0 }
+  .backlog-panel .table-wrap.compact tr { row-gap: 0; padding-block: var(--wl-1) }
+  .backlog-panel .table-wrap td:first-child { grid-column: 1 / -1; width: auto }
+  .backlog-panel .table-wrap td:not(:first-child)::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 0.6875rem;
+    font-weight: 690;
+  }
+
+  .backlog-panel .work-link { min-width: 0; width: 100%; justify-content: center }
+  .backlog-panel .assignee { white-space: normal }
+}
+
+@media (max-width: 650px) {
+  .shell[data-product="relay"] .content { padding-block-start: var(--wl-4) }
+  .shell[data-product="relay"] .kpi { padding: var(--wl-2) var(--wl-3) }
+  .shell[data-product="relay"] .kpi strong { font-size: var(--wl-title) }
+  .shell[data-product="relay"] .dashboard-grid, .shell[data-product="relay"] .kpi-grid { gap: var(--wl-2) }
+  .backlog-panel .filters { padding: var(--wl-3) }
+}
