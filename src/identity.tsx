@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ClerkProvider, SignInButton, UserButton, useAuth } from '@clerk/react'
 import { ExternalLink, GitFork as Github, RefreshCw } from 'lucide-react'
+import type { SyncProgress } from './domain'
+import { RepositoryPicker } from './repository-picker'
 
 type Request = <T = unknown>(body?: Record<string, unknown>) => Promise<T>
 interface Identity { configured: boolean; ready: boolean; user: string | null; request: Request }
@@ -46,15 +48,20 @@ export function WorkspaceAccess({ primary = false }: { primary?: boolean }) {
 }
 
 interface RepositoryOption { id: number; name: string; selected: boolean }
-interface Connection { authorized: boolean; installUrl?: string; repositories: RepositoryOption[]; needsSync?: boolean }
-export function ConnectedWorkspace({ onSync, refresh }: { onSync: () => void; refresh: () => void }) {
+interface Connection { authorized: boolean; installUrl?: string; repositories: RepositoryOption[]; limit: number }
+export function ConnectedWorkspace({ refresh, sync }: { refresh: () => void; sync?: SyncProgress }) {
   const { user, request } = useIdentity()
   const [options, setOptions] = useState<Connection | null>(null)
+  const [selected, setSelected] = useState<number[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const callback = new URLSearchParams(window.location.search).get('github')
   const finishing = useRef<{ user: string; promise: Promise<unknown> } | null>(null)
-  const load = async () => setOptions(await request<Connection>({ action: 'repositories' }))
+  const applyOptions = (value: Connection) => {
+    setOptions(value)
+    setSelected(value.repositories.filter(repo => repo.selected).map(repo => repo.id))
+  }
+  const load = async () => applyOptions(await request<Connection>({ action: 'repositories' }))
   // Explicit load also provides a retry path for GitHub permission or rate-limit errors.
   useEffect(() => {
     if (!user) return
@@ -68,7 +75,7 @@ export function ConnectedWorkspace({ onSync, refresh }: { onSync: () => void; re
         refresh()
       }
       return request<Connection>({ action: 'repositories' })
-    }).then(value => { if (current && value) setOptions(value) }).catch((error: Error) => { if (current) setError(error.message) })
+    }).then(value => { if (current && value) applyOptions(value) }).catch((error: Error) => { if (current) setError(error.message) })
     return () => { current = false }
     // A change in principal, not a new render, invalidates repository access.
   }, [user])
@@ -93,13 +100,14 @@ export function ConnectedWorkspace({ onSync, refresh }: { onSync: () => void; re
           {!options.repositories.length && <p className="muted">Install the GitHub App for at least one repository, then reload the list.</p>}
           <form onSubmit={event => {
             event.preventDefault()
-            const repositoryIds = new FormData(event.currentTarget).getAll('repositories').map(Number)
-            void operate(async () => { await request({ action: 'select', repositoryIds }); await load(); onSync() })
+            void operate(async () => { await request({ action: 'select', repositoryIds: selected }); refresh(); await load() })
           }}>
-            <p className="muted">Up to four repositories per workspace.</p><fieldset key={options.repositories.map(repository => `${repository.id}=${repository.selected}`).join(',')}><legend>Select repositories to synchronize</legend>{options.repositories.map(repository => <label className="repo-option" key={repository.id}><input type="checkbox" name="repositories" value={repository.id} defaultChecked={repository.selected} />{repository.name}</label>)}</fieldset>
+            <p className="muted">Up to {options.limit} repositories per workspace. Relay synchronizes one repository at a time.</p>
+            <RepositoryPicker repositories={options.repositories} selected={selected} onChange={setSelected} limit={options.limit} disabled={busy} />
             <button className="button primary" disabled={busy || !options.repositories.length}>{busy ? 'Working…' : 'Save selection and sync'}</button>
           </form>
-          <div className="row"><button className="button" disabled={busy} onClick={() => void operate(async () => { await request({ action: 'sync' }); refresh(); await load() })}><RefreshCw size={16} /> Sync now</button></div>
+          {sync && <p role="status" className="muted">{sync.ready} of {sync.total} repositories synchronized.{sync.active ? ` Syncing ${sync.active}.` : ''}{sync.failed ? ` ${sync.failed} awaiting retry.` : ''}</p>}
+          <div className="row"><button className="button" disabled={busy} onClick={() => void operate(async () => { await request({ action: 'sync' }); refresh() })}><RefreshCw size={16} /> Sync now</button></div>
         </>}
         <button className="button justify-self-start" disabled={busy} onClick={() => {
           if (window.confirm('Disconnect GitHub and delete this workspace’s synchronized data and attribution notes?')) void operate(async () => { await request({ action: 'disconnect' }); refresh(); await load() })

@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, ArrowUpRight, Bell, Bot, CalendarDays, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleDot, Clock3, Columns3, ExternalLink, FolderGit2, GitMerge, GitPullRequest, GitFork as Github, LayoutDashboard, List, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plug, Search, Settings, ShieldCheck, Sun, X, Zap } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, Bell, Bot, Boxes, CalendarDays, ChartNoAxesCombined, Check, ChevronLeft, ChevronRight, CircleAlert, CircleDot, Clock3, Columns3, ExternalLink, FolderGit2, GitMerge, GitPullRequest, GitFork as Github, LayoutDashboard, List, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plug, Search, Settings, ShieldCheck, Sun, X, Zap } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { attention, elapsed, measures, stages, terminal, throughput, type AttributionHistory, type Evidence, type Snapshot, type Work } from './domain'
+import { attention, elapsed, measures, stages, terminal, throughput, type AttributionHistory, type Evidence, type Snapshot, type SyncProgress, type Work } from './domain'
 import { Account, ConnectedWorkspace, useIdentity, WorkspaceRequestError } from './identity'
+import { repositoriesInProduct, scopedSnapshot, unassignedScope, type Product, type ProductCommand } from './product-scope'
+import { ProductManagement } from './products'
 
 const MarkdownRenderer = lazy(() => import('./markdown').then(module => ({ default: module.MarkdownContent })))
 
@@ -15,6 +17,7 @@ function MarkdownContent(props: ComponentProps<typeof MarkdownRenderer>) {
 
 const primary = [
   ['/', 'Overview', LayoutDashboard],
+  ['/products', 'Products', Boxes],
   ['/repositories', 'Projects & repositories', FolderGit2],
   ['/backlog', 'Backlog', List],
   ['/board', 'Delivery board', Columns3],
@@ -198,6 +201,7 @@ function Operations({ items, asOf, open, agent, overrides }: { items: Work[]; as
 const workKey = (work: Work) => `${work.repo}:${work.kind}:${work.id}`
 const headings: Record<string, [string, string]> = {
   '/': ['Engineering overview', 'Track delivery, review activity and quality across your engineering workspace.'],
+  '/products': ['Products', 'Group selected repositories and view delivery across each product.'],
   '/repositories': ['Projects & repositories', 'Explore the repositories and services in this workspace.'],
   '/backlog': ['Backlog', 'Search, prioritize and review engineering work across repositories.'],
   '/board': ['Delivery board', 'Follow issues and pull requests from backlog to deployment.'],
@@ -216,7 +220,7 @@ const tour = [
   ['Audit delivery risks', '/quality', 'Open a flagged issue or pull request to see which rules fired and why.'],
 ]
 
-export default function Dashboard({ demoSnapshot }: { demoSnapshot?: Snapshot }) {
+export default function Dashboard({ demoSnapshot, demoProducts }: { demoSnapshot?: Snapshot; demoProducts?: Product[] }) {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -229,41 +233,67 @@ export default function Dashboard({ demoSnapshot }: { demoSnapshot?: Snapshot })
   const [search, setSearch] = useState('')
   const [tourIndex, setTourIndex] = useState(0)
   const [detail, setDetail] = useState<Work | null>(null)
+  const [sampleProducts, setSampleProducts] = useState(demoProducts ?? [])
+  const productSelector = useRef<HTMLSelectElement>(null)
+  const focusProduct = useRef(false)
   const [demoOverrides, setDemoOverrides] = useState<AttributionHistory>(() => { if (!isDemo) return {}; try { return JSON.parse(localStorage.getItem('relay-demo-attribution-history') || '{}') } catch { return {} } })
   const repo = params.get('repo') || ''
   const days = [7, 30, 90].includes(Number(params.get('days'))) ? Number(params.get('days')) : 30
   const query = useQuery({
     queryKey: ['workspace', identity.user],
     staleTime: 0,
-    queryFn: () => identity.request<{ snapshot: Snapshot; overrides: AttributionHistory; needsSync: boolean }>(),
+    queryFn: () => identity.request<{ snapshot: Snapshot; products: Product[]; overrides: AttributionHistory; needsSync: boolean; sync?: SyncProgress }>(),
     enabled: !isDemo && Boolean(identity.user),
     retry: (count, error) => count < 1 && !(error instanceof WorkspaceRequestError && error.status === 401),
     refetchInterval: 60_000,
   })
-  const snapshot = demoSnapshot || (query.isError ? undefined : query.data?.snapshot)
+  const workspaceSnapshot = demoSnapshot || (query.isError ? undefined : query.data?.snapshot)
+  const products = isDemo ? sampleProducts : workspaceSnapshot ? query.data?.products ?? [] : []
+  const activeProducts = products.filter(product => !product.archived)
+  const requestedProduct = params.get('product') || ''
+  const product = activeProducts.find(entry => entry.id === requestedProduct)
+  const scope = product?.id || (requestedProduct === unassignedScope ? unassignedScope : '')
+  const productName = product?.name || (scope === unassignedScope ? 'Unassigned' : 'All products')
+  const productRepos = repositoriesInProduct(workspaceSnapshot?.repositories ?? [], products, scope)
+  const selectedRepo = productRepos.some(repository => repository.name === repo) ? repo : ''
+  const repos = selectedRepo ? productRepos.filter(repository => repository.name === selectedRepo) : productRepos
+  const snapshot = workspaceSnapshot && scopedSnapshot(workspaceSnapshot, repos)
   const overrides = isDemo ? demoOverrides : query.data?.overrides || {}
-  const needsConnection = !isDemo && ((query.error instanceof WorkspaceRequestError && query.error.status === 401) || snapshot?.repositories.length === 0)
+  const needsConnection = !isDemo && query.error instanceof WorkspaceRequestError && query.error.status === 401
   const workspaceName = isDemo ? 'Northstar Engineering' : 'GitHub workspace'
+  const pollAt = query.data?.sync?.nextAttemptAt
   useEffect(() => {
     if (isDemo || !query.data?.needsSync || query.isError) return
     let cancelled = false
     const id = window.setTimeout(() => {
+      if (document.visibilityState === 'hidden') return
       identity.request({ action: 'poll' }).then(() => { if (!cancelled) void query.refetch() }).catch(() => { /* Retried when a subsequent poll returns fresh scheduling evidence. */ })
-    }, 800)
+    }, Math.max(800, pollAt ? Date.parse(pollAt) - Date.now() + 250 : 800))
     return () => { cancelled = true; window.clearTimeout(id) }
-  }, [isDemo, query.dataUpdatedAt, query.data?.needsSync, query.isError, identity, query.refetch])
-  const selectedRepo = snapshot?.repositories.some(repository => repository.name === repo) ? repo : ''
-  const items = (snapshot?.items || []).filter(work => !selectedRepo || work.repo === selectedRepo)
+  }, [isDemo, query.dataUpdatedAt, query.data?.needsSync, query.isError, identity, query.refetch, pollAt])
+  useEffect(() => {
+    if (!workspaceSnapshot || (scope === requestedProduct && selectedRepo === repo)) return
+    setParams(previous => {
+      const next = new URLSearchParams(previous)
+      if (scope !== requestedProduct) next.delete('product')
+      if (selectedRepo !== repo) next.delete('repo')
+      next.delete('page')
+      return next
+    }, { replace: true })
+  }, [workspaceSnapshot, scope, requestedProduct, selectedRepo, repo, setParams])
+  const items = snapshot?.items ?? []
   const view = isDemo ? location.pathname.slice('/demo'.length) || '/' : location.pathname === '/workspace' ? '/' : location.pathname
   const active = headings[view] && !(isDemo && view === '/integrations') ? view : ''
-  const showData = snapshot && !needsConnection
+  const showData = snapshot && snapshot.repositories.some(repository => repository.synchronizedAt !== null)
+  const shownDetail = detail ? items.find(item => workKey(item) === workKey(detail)) : undefined
+  useEffect(() => { if (detail && !shownDetail) setDetail(null) }, [detail, shownDetail])
   const [title, subtitle] = headings[active] || ['Page unavailable', 'Use the navigation to return to your engineering workspace.']
   const attentionItems = snapshot ? items.filter(work => attention(work, snapshot.asOf).length > 0) : []
-  const persistent = () => new URLSearchParams([...params].filter(([key]) => key === 'repo' || key === 'days'))
+  const persistent = () => new URLSearchParams([...params].filter(([key]) => key === 'repo' || key === 'days' || key === 'product'))
   const href = (path: string) => {
     const [pathname, query] = path.split('?')
     const next = persistent()
-    new URLSearchParams(query).forEach((value, key) => next.set(key, value))
+    new URLSearchParams(query).forEach((value, key) => value ? next.set(key, value) : next.delete(key))
     const destination = isDemo ? (pathname === '/' ? '/demo' : '/demo' + pathname) : pathname === '/' ? '/workspace' : pathname
     return destination + (next.size ? '?' + next.toString() : '')
   }
@@ -271,6 +301,17 @@ export default function Dashboard({ demoSnapshot }: { demoSnapshot?: Snapshot })
   const filter = (key: string, value: string) => setParams(previous => {
     const next = new URLSearchParams(previous); if (value) next.set(key, value); else next.delete(key); next.delete('page'); return next
   }, { replace: true })
+  const switchProduct = (value: string) => setParams(previous => {
+    const next = new URLSearchParams(previous)
+    if (value) next.set('product', value); else next.delete('product')
+    const available = repositoriesInProduct(workspaceSnapshot?.repositories ?? [], products, value)
+    if (!available.some(repository => repository.name === next.get('repo'))) next.delete('repo')
+    next.delete('page')
+    return next
+  }, { replace: true })
+  useEffect(() => {
+    if (!collapsed && focusProduct.current) { focusProduct.current = false; productSelector.current?.focus() }
+  }, [collapsed])
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('relay-theme', theme) }, [theme])
   useEffect(() => { localStorage.setItem('relay-sidebar', collapsed ? '1' : '0') }, [collapsed])
   useEffect(() => {
@@ -282,9 +323,18 @@ export default function Dashboard({ demoSnapshot }: { demoSnapshot?: Snapshot })
   }, [])
   const toggleTheme = () => setTheme(theme === 'light' ? 'dark' : 'light')
   const openWork = (work: Work) => { setDialog(null); setDetail(work) }
-  const sidebar = (onNavigate: () => void) => <>
+  const sidebar = (onNavigate: () => void, inDrawer = false) => <>
     <div className="brand"><img src="/relay.svg" alt="" width="32" height="32" /><span>Relay<small>Engineering Operations</small></span></div>
-    <div className="workspace"><span className="workspace-logo">{isDemo ? 'NS' : 'GH'}</span><div><strong>{workspaceName}</strong><small>{isDemo ? 'Example workspace' : 'Private workspace'}</small></div><ChevronDown size={13} /></div>
+    <div className="workspace-card">
+      <div className="workspace"><span className="workspace-logo" aria-hidden="true">{isDemo ? 'NS' : 'GH'}</span><div><strong>{workspaceName}</strong><small>{isDemo ? 'Example workspace' : 'Private workspace'}</small></div></div>
+      <div className="workspace-scopes">
+        <label className="scope-field"><span>Product</span><select ref={inDrawer ? undefined : productSelector} value={scope} onChange={event => switchProduct(event.target.value)}>
+          <option value="">All products</option>{activeProducts.map(entry => <option value={entry.id} key={entry.id}>{entry.name}</option>)}<option value={unassignedScope}>Unassigned</option>
+        </select></label>
+        <Link className="manage-products" to={href('/products')} onClick={onNavigate}>Manage products</Link>
+      </div>
+      {!inDrawer && collapsed && <button className="icon-button compact-product-switch" aria-label="Switch product" title="Switch product" onClick={() => { focusProduct.current = true; setCollapsed(false) }}><Boxes size={17} /></button>}
+    </div>
     <nav aria-label="Main navigation">{([['Workspace', primary], ['Operations', operations], ['Administration', admin]] as const).map(([section, group]) => <div className="nav-group" key={section}><h2>{section}</h2>{group.filter(([path]) => !isDemo || path !== '/integrations').map(([path, label, Icon]) => <NavLink key={path} to={href(path)} end={path === '/'} title={label} aria-label={label} onClick={onNavigate}><Icon size={17} /><span>{label}</span></NavLink>)}</div>)}</nav>
     <div className="side-bottom">{isDemo && <><Link className="tour-button" to="/product" onClick={onNavigate}><ArrowLeft size={16} /><span>Back to Relay</span></Link><button className="tour-button" title="Take guided tour" onClick={() => { setMobile(false); setTourIndex(0); setDialog('tour') }}><Zap size={16} /><span>Take guided tour</span><ArrowUpRight size={14} /></button></>}<button className="collapse-button" onClick={() => setCollapsed(!collapsed)} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>{collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}<span>Collapse sidebar</span></button></div>
   </>
@@ -293,14 +343,31 @@ export default function Dashboard({ demoSnapshot }: { demoSnapshot?: Snapshot })
     if (!isDemo) { await identity.request({ action: 'classify', key, note }); await query.refetch(); return }
     const next = { ...demoOverrides, [key]: [...(demoOverrides[key] || []), { note: note.trim(), at: new Date().toISOString() }] }; setDemoOverrides(next); localStorage.setItem('relay-demo-attribution-history', JSON.stringify(next))
   }
-  const waylinePilot = active === '/' || active === '/backlog'
+  const changeProduct = async (command: ProductCommand) => {
+    if (!isDemo) {
+      await identity.request({ ...command })
+      await query.refetch()
+      return
+    }
+    setSampleProducts(products => {
+      if (command.action === 'create-product') return [...products, { ...command, id: crypto.randomUUID(), archived: false }]
+      return products.map(entry => {
+        if (entry.id !== command.id) return entry
+        if (command.action === 'update-product') return { ...entry, ...command }
+        return { ...entry, archived: command.action === 'archive-product' }
+      })
+    })
+  }
+  const productOverview = (id: string) => link(`/?product=${encodeURIComponent(id)}&repo=`)
+  const waylinePilot = active === '/' || active === '/backlog' || active === '/products'
+  const dataRoute = active && !['/products', '/repositories', '/integrations', '/settings'].includes(active)
   return <div className={`shell ${collapsed ? 'is-collapsed' : ''}`} data-product={waylinePilot ? 'relay' : undefined} data-mode={waylinePilot ? theme : undefined}>
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">{sidebar(() => setMobile(false))}</aside>
-    {mobile && <Modal title="Navigation" close={() => setMobile(false)} drawer><div className="mobile-sidebar">{sidebar(() => setMobile(false))}</div></Modal>}
+    {mobile && <Modal title="Navigation" close={() => setMobile(false)} drawer><div className="mobile-sidebar">{sidebar(() => setMobile(false), true)}</div></Modal>}
     <div className="main-shell">
-      <header className="topbar"><div className="top-left"><span className="mobile-menu"><IconButton label="Open navigation" onClick={() => setMobile(true)}><Menu size={20} /></IconButton></span><div className="breadcrumb"><span>{workspaceName}</span><ChevronRight size={13} /><strong>{routes.find(([path]) => path === active)?.[1] || 'Workspace'}</strong></div></div>
-        <div className="top-controls"><label className="top-select"><FolderGit2 size={16} /><select aria-label="Repository" value={selectedRepo} onChange={event => filter('repo', event.target.value)}><option value="">All repositories</option>{snapshot?.repositories.map(repository => <option key={repository.name}>{repository.name}</option>)}</select></label>
+      <header className="topbar"><div className="top-left"><span className="mobile-menu"><IconButton label="Open navigation" onClick={() => setMobile(true)}><Menu size={20} /></IconButton></span><div className="breadcrumb"><span>{workspaceName}</span><ChevronRight size={13} /><strong>{scope ? `${productName} / ` : ''}{routes.find(([path]) => path === active)?.[1] || 'Workspace'}</strong></div></div>
+        <div className="top-controls"><label className="top-select"><FolderGit2 size={16} /><select aria-label="Repository" value={selectedRepo} onChange={event => filter('repo', event.target.value)}><option value="">All repositories</option>{productRepos.map(repository => <option key={repository.name}>{repository.name}</option>)}</select></label>
           <button className="top-search button" aria-label="Global search" aria-keyshortcuts="Control+K Meta+K" title="Global search (Ctrl+K)" onClick={() => { setSearch(''); setDialog('search') }}><Search size={17} /><span>Search</span>{!waylinePilot && <kbd>Ctrl K</kbd>}</button>
           <IconButton label="Notifications" onClick={() => setDialog('notifications')}><Bell size={18} /></IconButton>
           <span className="theme-control"><IconButton label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'} onClick={toggleTheme}>{theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}</IconButton></span>
@@ -308,27 +375,40 @@ export default function Dashboard({ demoSnapshot }: { demoSnapshot?: Snapshot })
         </div>
       </header>
       <main id="main" className="content">
-        <div className="heading"><div><div className="eyebrow"><span className={isDemo ? 'status-demo' : 'status-live'} />{isDemo ? 'Interactive demo' : 'Private workspace'}</div><h1>{title}</h1><p>{subtitle}</p></div>
+        <div className="heading"><div><div className="eyebrow"><span className={isDemo ? 'status-demo' : 'status-live'} />{isDemo ? 'Interactive demo' : 'Private workspace'}</div><h1>{active === '/' && scope ? productName : title}</h1><p>{subtitle}</p>{scope && active !== '/' && <p className="product-context">Product: {productName}</p>}</div>
           {(active === '/' || active === '/analytics') && <div className="heading-actions"><label className="top-select date-select"><CalendarDays size={16} /><select aria-label="Date range" value={days} onChange={event => filter('days', event.target.value)}>{[7, 30, 90].map(number => <option key={number} value={number}>Last {number} days</option>)}</select></label><button className="button primary" onClick={() => link('/board')}>Delivery board <ArrowRight size={16} /></button></div>}
         </div>
-        {snapshot && !needsConnection && <div className="freshness"><Clock3 size={13} />{isDemo ? 'Example data as of' : 'Last successful sync'} {timestamp(snapshot.asOf)}{!isDemo && elapsed(snapshot.asOf, new Date().toISOString()) > 1 && <Badge>Snapshot over 24h old</Badge>}</div>}
+        {showData && <div className="freshness"><Clock3 size={13} />{isDemo ? 'Example data as of' : 'Oldest successful sync in view'} {timestamp(snapshot.asOf)}{!isDemo && elapsed(snapshot.asOf, new Date().toISOString()) > 1 && <Badge>Snapshot over 24h old</Badge>}</div>}
         {needsConnection && active !== '/integrations' && active !== '/settings' && <section className="panel workspace-empty"><h2>Connect GitHub to get started</h2><p>Authorize Relay and select the repositories you want to see in your workspace.</p><Link className="button primary" to="/integrations"><Plug size={16} /> GitHub integration</Link></section>}
         {!isDemo && query.isError && !needsConnection && active !== '/integrations' && <div role="alert" className="notice"><CircleAlert size={18} />Connected data could not be refreshed.<button className="button" onClick={() => void query.refetch()}>Retry</button></div>}
-        {snapshot?.warnings.map(warning => <div key={warning} className="notice"><CircleAlert size={17} />{warning}</div>)}
+        {snapshot && snapshot.warnings.length > 0 && <details className="notice scoped-warnings"><summary>Repository sync notices ({snapshot.warnings.length})</summary><ul>{snapshot.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></details>}
         {!isDemo && query.isPending && active !== '/integrations' && <div className="skeleton" role="status" aria-label="Loading workspace" />}
-        {showData && active === '/' && <Overview snapshot={{ ...snapshot, repositories: snapshot.repositories.filter(repository => !selectedRepo || repository.name === selectedRepo) }} items={items} days={days} open={openWork} link={link} />}
+        {snapshot && dataRoute && !showData && <section className="panel workspace-empty"><h2>{snapshot.repositories.length ? 'Waiting for repository data' : 'No repositories in this view'}</h2><p>{snapshot.repositories.length ? 'Metrics will appear after a successful sync.' : 'Choose another product or select repositories in Integrations.'}</p></section>}
+        {showData && active === '/' && <Overview snapshot={snapshot} items={items} days={days} open={openWork} link={link} />}
         {showData && (active === '/backlog' || active === '/pulls') && <WorkList items={items.filter(work => work.kind === (active === '/backlog' ? 'issue' : 'pull'))} open={openWork} asOf={snapshot.asOf} backlog={active === '/backlog'} />}
         {showData && active === '/board' && <Board items={items} open={openWork} />}
         {showData && active === '/analytics' && <Analytics items={items} asOf={snapshot.asOf} days={days} />}
         {showData && (active === '/quality' || active === '/agents') && <Operations items={items} asOf={snapshot.asOf} open={openWork} agent={active === '/agents'} overrides={overrides} />}
-        {showData && active === '/activity' && <section className="panel"><div className="panel-head"><div><h2>Source activity</h2><p>Issue, review, check and deployment observations</p></div></div><Timeline entries={selectedRepo ? items.flatMap(work => work.evidence).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 35) : snapshot.activity.slice(0, 35)} /></section>}
-        {showData && active === '/repositories' && <div className="repository-grid">{snapshot.repositories.filter(repository => !selectedRepo || repository.name === selectedRepo).map((repository, index) => <section className="panel repo-card" key={repository.name}><span className={`repo-icon color-${index % 4}`}><FolderGit2 size={20} /></span><h2>{repository.name}</h2><MarkdownContent text={repository.description} repository={repository.name} /><div className="row"><Badge>{repository.language}</Badge><button className="button quiet" onClick={() => link(`/board?repo=${encodeURIComponent(repository.name)}`)}>View delivery <ArrowRight size={15} /></button></div></section>)}{!snapshot.repositories.length && <Empty title="No repositories synchronized" detail="Open Integrations to add your first repository." />}</div>}
-        {active === '/integrations' && <ConnectedWorkspace onSync={() => { void query.refetch(); navigate('/workspace') }} refresh={() => void query.refetch()} />}
+        {showData && active === '/activity' && <section className="panel"><div className="panel-head"><div><h2>Source activity</h2><p>Commit, issue, review, check and deployment observations</p></div></div><Timeline entries={snapshot.activity.slice(0, 35)} /></section>}
+        {workspaceSnapshot && active === '/products' && <ProductManagement products={products} repositories={workspaceSnapshot.repositories} change={changeProduct} overview={productOverview} demo={isDemo} />}
+        {snapshot && active === '/repositories' && <>
+          <div className="product-actions-row"><Link className="button" to={href('/products')}><Boxes size={16} /> Manage products</Link></div>
+          <div className="repository-grid">{snapshot.repositories.map((repository, index) => {
+            const memberships = activeProducts.filter(entry => repository.id !== undefined && entry.repositoryIds.includes(repository.id))
+            return <section className="panel repo-card" key={repository.id ?? repository.name}>
+              <span className={`repo-icon color-${index % 4}`}><FolderGit2 size={20} /></span><h2>{repository.name}</h2>
+              <MarkdownContent text={repository.description} repository={repository.name} />
+              <p className="muted">{memberships.length ? memberships.map(entry => entry.name).join(' · ') : 'Unassigned'}</p>
+              <div className="row product-actions-row"><Badge>{repository.language}</Badge>{repository.synchronizedAt === null && <Badge>Awaiting sync</Badge>}<button className="button quiet" onClick={() => link(`/board?repo=${encodeURIComponent(repository.name)}`)}>View delivery <ArrowRight size={15} /></button></div>
+            </section>
+          })}{!snapshot.repositories.length && <Empty title="No repositories in this view" detail="Choose another product or select repositories in Integrations." />}</div>
+        </>}
+        {active === '/integrations' && <ConnectedWorkspace refresh={() => void query.refetch()} sync={query.data?.sync} />}
         {active === '/settings' && <section className="panel preferences"><div className="panel-head"><div><h2>Appearance</h2><p>Your theme preference is saved on this device.</p></div></div><div className="filters"><button className="button" aria-pressed={theme === 'light'} onClick={() => setTheme('light')}><Sun size={16} /> Light</button><button className="button" aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}><Moon size={16} /> Dark</button>{!isDemo && <button className="button" onClick={() => link('/integrations')}><Plug size={16} /> Workspace access</button>}</div></section>}
         {!active && <button className="button" onClick={() => link('/')}><ArrowLeft size={16} /> Return to overview</button>}
       </main>
     </div>
-    {detail && snapshot && <WorkDetails key={workKey(detail)} work={detail} items={snapshot.items} open={openWork} close={() => setDetail(null)} asOf={snapshot.asOf} override={overrides[workKey(detail)]} setOverride={saveOverride} />}
+    {shownDetail && snapshot && <WorkDetails key={workKey(shownDetail)} work={shownDetail} items={items} open={openWork} close={() => setDetail(null)} asOf={snapshot.asOf} override={overrides[workKey(shownDetail)]} setOverride={saveOverride} />}
     {dialog === 'search' && <Modal title="Search workspace" close={() => setDialog(null)}><div className="search-dialog"><label className="search-field"><Search size={17} /><input data-dialog-autofocus aria-label="Search workspace" placeholder="Search issues and pull requests" value={search} onChange={event => setSearch(event.target.value)} /></label>{search.trim() ? <div className="search-results">{items.filter(work => `${work.id} ${work.title} ${work.repo}`.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 8).map(work => <button className="attention-row" key={workKey(work)} onClick={() => openWork(work)}><GitPullRequest size={15} /><span><strong>{work.title}</strong><small>{work.id} · {work.repo}</small></span><ChevronRight size={15} /></button>)}{!items.some(work => `${work.id} ${work.title} ${work.repo}`.toLowerCase().includes(search.trim().toLowerCase())) && <Empty title="No work matches your search" detail="Try a different key, title or repository." />}</div> : <p className="muted">Search by issue key, title or repository.</p>}</div></Modal>}
     {dialog === 'notifications' && <Modal title="Notifications" close={() => setDialog(null)}>{attentionItems.length ? attentionItems.slice(0, 6).map(work => <button className="attention-row" key={workKey(work)} onClick={() => openWork(work)}><Bell size={16} /><span><strong>{work.title}</strong><small>{attention(work, snapshot?.asOf || '')[0]}</small></span></button>) : <Empty title="All caught up" detail="New attention items will appear here." />}</Modal>}
     {dialog === 'tour' && <Modal title="Guided demo tour" close={() => setDialog(null)}><div className="tour-content"><span className="metric-icon purple"><Zap size={19} /></span><p className="muted">Step {tourIndex + 1} of {tour.length}</p><h3>{tour[tourIndex][0]}</h3><p>{tour[tourIndex][2]}</p><div className="row"><button className="button" onClick={() => { link(tour[tourIndex][1]); setDialog(null) }}>Open view <ArrowUpRight size={15} /></button><span className="spacer" /><button className="button primary" onClick={() => tourIndex === tour.length - 1 ? setDialog(null) : setTourIndex(tourIndex + 1)}>{tourIndex === tour.length - 1 ? 'Finish' : 'Next'}{tourIndex === tour.length - 1 ? <Check size={16} /> : <ArrowRight size={16} />}</button></div></div></Modal>}

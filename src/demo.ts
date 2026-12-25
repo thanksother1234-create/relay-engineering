@@ -1,4 +1,5 @@
 import { day, type Check, type Priority, type Snapshot, type Stage, type Work } from './domain'
+import type { Product } from './product-scope'
 
 const asOf = '2026-12-25T14:00:00Z'
 const ago = (days: number) => new Date(Date.parse(asOf) - days * day).toISOString()
@@ -7,6 +8,11 @@ const repositories = [
   { name: 'client-portal', description: 'Customer self-service and account management', language: 'TypeScript' },
   { name: 'risk-engine', description: 'Risk decisions and policy evaluation', language: 'Python' },
   { name: 'infra-core', description: 'Infrastructure and release automation', language: 'Terraform' },
+].map((repo, index) => ({ ...repo, id: index + 1, synchronizedAt: asOf }))
+
+export const demoProducts: Product[] = [
+  { id: 'customer-experience', name: 'Customer Experience', description: 'Account access and self-service delivery.', color: 'indigo', archived: false, repositoryIds: [1, 2] },
+  { id: 'risk-platform', name: 'Risk Platform', description: 'Risk policy and transaction controls.', color: 'teal', archived: false, repositoryIds: [1, 3] },
 ]
 const people = ['Maya Chen', 'Jordan Ellis', 'Samira Patel', 'Alex Rivera', 'Noah Brooks']
 const seeded: [string, string, Stage, Priority, number, Check, string?][] = [
@@ -52,5 +58,5 @@ shipped.forEach((title, index) => {
 })
 export const demo: Snapshot = {
   items, repositories, asOf, warnings: [],
-  activity: items.flatMap(item => item.evidence.map(entry => ({ ...entry, detail: `${item.id} · ${item.repo} · ${entry.detail}` }))).sort((a, b) => b.at.localeCompare(a.at)),
+  activity: items.flatMap(item => item.evidence.map(entry => ({ ...entry, repo: item.repo, detail: `${item.id} · ${item.repo} · ${entry.detail}` }))).sort((a, b) => b.at.localeCompare(a.at)),
 }
