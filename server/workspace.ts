@@ -192,7 +192,12 @@ export async function workspace(user: string) {
     snapshot.warnings.push(...warnings)
     if (!row.snapshot) continue
     sourceDates.push(row.snapshot.asOf)
-    snapshot.items.push(...row.snapshot.items.map(item => ({ ...item, repo: repo.full_name })))
+    snapshot.items.push(...row.snapshot.items.map((item): Work => {
+      if (item.stage === 'Ready for release' && (row.due || row.sync_error || item.workflow?.source !== 'signoff')) {
+        return { ...item, repo: repo.full_name, stage: 'In review', workflow: { label: item.workflow?.label, source: 'unverified', detail: 'A fresh GitHub sync is required to verify current release readiness.' } }
+      }
+      return { ...item, repo: repo.full_name }
+    }))
     snapshot.activity.push(...row.snapshot.activity.map(event => ({ ...event, repo: repo.full_name })))
   }
   snapshot.items.sort((a, b) => b.updated.localeCompare(a.updated))

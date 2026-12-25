@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Bell, Bot, Boxes, CalendarDays, ChartNoAxesCombined, Check, ChevronLeft, ChevronRight, CircleAlert, CircleDot, Clock3, Columns3, ExternalLink, FolderGit2, GitMerge, GitPullRequest, GitFork as Github, LayoutDashboard, List, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plug, Search, Settings, ShieldCheck, Sun, X, Zap } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { attention, elapsed, measures, stages, terminal, throughput, type AttributionHistory, type Evidence, type Snapshot, type SyncProgress, type Work } from './domain'
+import { attention, elapsed, inQaQueue, measures, stages, terminal, throughput, type AttributionHistory, type Evidence, type Snapshot, type SyncProgress, type Work } from './domain'
 import { Account, ConnectedWorkspace, useIdentity, WorkspaceRequestError } from './identity'
 import { repositoriesInProduct, scopedSnapshot, unassignedScope, type Product, type ProductCommand } from './product-scope'
 import { ProductManagement } from './products'
@@ -35,7 +35,7 @@ const duration = (value: number | null) => value === null ? '—' : value < 1 ? 
 const date = (value: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(value))
 const timestamp = (value: string) => `${date(value)}, ${value.slice(11, 16)} UTC`
 const initials = (name: string) => name.split(' ').slice(0, 2).map(word => word[0]).join('').toUpperCase()
-const tone = (label: string) => ({ Critical: 'red', High: 'orange', Medium: 'blue', Low: 'gray', Passed: 'green', Failed: 'red', Running: 'blue', 'On track': 'green', 'At risk': 'orange', Blocked: 'red', Deployed: 'green', Merged: 'purple', 'In review': 'purple', 'In progress': 'blue', 'Changes requested': 'orange' })[label] || 'gray'
+const tone = (label: string) => ({ Critical: 'red', High: 'orange', Medium: 'blue', Low: 'gray', Passed: 'green', Failed: 'red', Running: 'blue', 'On track': 'green', 'At risk': 'orange', Blocked: 'red', Deployed: 'green', Merged: 'purple', 'In review': 'purple', 'In progress': 'blue', 'Changes requested': 'orange', 'Pending QA': 'purple', 'QA in progress': 'blue', 'QA blocked': 'red', 'Pending sign-off': 'orange', 'Ready for release': 'green' })[label] || 'gray'
 
 export function Badge({ children }: { children: string }) {
   return <span className={`badge ${tone(children)}`}><i />{children}</span>
@@ -73,6 +73,13 @@ function WorkDetails({ work, items, open, close, asOf, override, setOverride }: 
       <dl className="detail-grid"><div><dt>Assignee</dt><dd>{work.owner}</dd></div><div><dt>Author</dt><dd>{work.author}</dd></div><div><dt>Updated</dt><dd>{timestamp(work.updated)}</dd></div><div><dt>Latest CI evidence</dt><dd><Badge>{related?.kind === 'pull' ? related.check : work.check}</Badge></dd></div></dl>
       <h3>Linked work</h3>{related ? <button className="linked button" onClick={() => open(related)}><GitPullRequest size={16} />{related.id} · {related.title}<ArrowRight size={15} /></button> : <p className="muted">No linked work in this snapshot.</p>}
       <h3>Quality & governance</h3><p className="muted">{attention(work, asOf).join(' · ') || 'No attention rules triggered for this record.'}</p>
+      {work.workflow && <><h3>QA and release workflow</h3>
+        {work.workflow.label && <p className="muted">GitHub label · {work.workflow.label}</p>}
+        <p className="muted">{work.workflow.detail}</p>
+        {work.workflow.reviewer && <p className="muted">Reviewer · {work.workflow.reviewer}</p>}
+        {work.workflow.qaUrl && <a className="button" href={work.workflow.qaUrl} target="_blank" rel="noreferrer">View QA review <ExternalLink size={14} /></a>}
+        {work.workflow.url && <a className="button" href={work.workflow.url} target="_blank" rel="noreferrer">View {work.workflow.source === 'signoff' ? 'sign-off' : 'QA review'} <ExternalLink size={14} /></a>}
+      </>}
       <h3>Agent attribution</h3><p className="muted">{override?.length ? `Manual categorization · ${override.at(-1)?.note}` : work.attribution || 'Unknown · no explicit attribution evidence'}</p>
       {work.handoff && <p>Handoff · {work.handoff}</p>}{work.approved !== undefined && <p>Human approval · {work.approved ? 'Recorded' : 'Awaiting evidence'}</p>}
       <form className="row" onSubmit={async event => { event.preventDefault(); if (!note.trim()) return; setSaving(true); setSaveError(false); try { await setOverride(work, note); setNote('') } catch { setSaveError(true) } finally { setSaving(false) } }}><input aria-label="Manual attribution evidence" placeholder="Add local attribution evidence" maxLength={160} value={note} onChange={event => setNote(event.target.value)} /><button className="button" disabled={!note.trim() || saving}>{saving ? 'Saving…' : 'Save evidence'}</button></form>
@@ -138,9 +145,9 @@ function Board({ items, open }: { items: Work[]; open: (work: Work) => void }) {
   return <><div className="filters board-filters"><label className="search-field"><Search size={16} /><input aria-label="Search board" placeholder="Search board" value={query} onChange={event => setQuery(event.target.value)} /></label>
     <select aria-label="Board stage" value={column} onChange={event => setColumn(event.target.value)}><option>All stages</option>{stages.map(stage => <option key={stage}>{stage}</option>)}</select>
     {([[priority, setPriority, 'Priority', ['Critical', 'High', 'Medium', 'Low', 'Unspecified']], [author, setAuthor, 'Author', [...new Set(items.map(item => item.author))]], [label, setLabel, 'Label', [...new Set(items.flatMap(item => item.labels))]]] as const).map(([value, setValue, title, options]) => <select key={title} aria-label={`Board ${title.toLowerCase()}`} value={value} onChange={event => setValue(event.target.value)}><option value="">All {title.toLowerCase()}</option>{options.map(option => <option key={option}>{option}</option>)}</select>)}
-    <span className="muted">Read-only workflow view</span></div><div className="board" tabIndex={0} aria-label="Delivery board">{stages.filter(stage => column === 'All stages' || stage === column).map(stage => {
+    <span className="muted" role="status">{filtered.filter(inQaQueue).length} in QA · {filtered.filter(work => work.stage === 'Ready for release').length} ready for release</span></div><div className="board" tabIndex={0} aria-label="Delivery board">{stages.filter(stage => column === 'All stages' || stage === column).map(stage => {
     const cards = filtered.filter(item => item.stage === stage)
-    return <section className="board-column" key={stage}><header><Badge>{stage}</Badge><span>{cards.length}</span></header>{cards.length ? cards.map(work => <button className="board-card" key={`${work.repo}-${work.id}`} onClick={() => open(work)}><span className="row board-key">{work.kind === 'pull' ? <GitPullRequest size={14} /> : <CircleDot size={14} />}{work.id}<span className="spacer" /><Badge>{work.priority}</Badge></span><strong>{work.title}</strong><span className="muted">{work.repo}{work.linked ? ` · ${work.linked}` : ''}</span><span className="row card-bottom"><span className="avatar mini" title={work.owner}>{initials(work.owner)}</span><span className="spacer" /><Badge>{work.check}</Badge></span></button>) : <p className="column-empty">No work items</p>}</section>
+    return <section className="board-column" key={stage}><header><Badge>{stage}</Badge><span>{cards.length}</span></header>{cards.length ? cards.map(work => <button className="board-card" key={`${work.repo}-${work.id}`} onClick={() => open(work)}><span className="row board-key">{work.kind === 'pull' ? <GitPullRequest size={14} /> : <CircleDot size={14} />}{work.id}<span className="spacer" /><Badge>{work.priority}</Badge></span><strong>{work.title}</strong><span className="muted">{work.repo}{work.linked ? ` · ${work.linked}` : ''}</span>{work.workflow?.reviewer && <span className="muted">Reviewer · {work.workflow.reviewer}</span>}<span className="row card-bottom"><span className="avatar mini" title={work.owner}>{initials(work.owner)}</span><span className="spacer" /><Badge>{work.check}</Badge></span></button>) : <p className="column-empty">No work items</p>}</section>
   })}</div></>
 }
 
@@ -193,9 +200,9 @@ function Analytics({ items, asOf, days }: { items: Work[]; asOf: string; days: n
   })}</tbody></table></div></section></>
 }
 function Operations({ items, asOf, open, agent, overrides }: { items: Work[]; asOf: string; open: (work: Work) => void; agent: boolean; overrides: AttributionHistory }) {
-  const visible = items.filter(work => agent ? work.attribution || overrides[workKey(work)] : attention(work, asOf).length)
+  const visible = items.filter(work => agent ? work.attribution || overrides[workKey(work)] : work.stage === 'Ready for release' || inQaQueue(work) || attention(work, asOf).length)
   return <><div className="notice">{agent ? <Bot size={18} /> : <ShieldCheck size={18} />}<span>{agent ? 'Attribution requires explicit author, label, metadata or manual evidence. Unattributed records remain unknown.' : 'Rules flag blockers, failed checks, requested changes, inactivity and missing deployment evidence. Passing CI is one input to human review.'}</span></div>
-    <section className="panel"><div className="panel-head"><div><h2>{agent ? 'Attributed work' : 'Review queue'}</h2><p>{visible.length} matching work items</p></div></div>{visible.length ? visible.map(work => <button key={workKey(work)} className="attention-row" onClick={() => open(work)}><span className={`event-icon ${agent ? '' : 'alert'}`}>{agent ? <Bot size={17} /> : <CircleAlert size={17} />}</span><span><strong>{work.title}</strong><small>{work.id} · {work.repo} · {agent ? (overrides[workKey(work)]?.at(-1)?.note || work.attribution) : attention(work, asOf).join(' · ')}</small></span><Badge>{work.stage}</Badge><ChevronRight size={16} /></button>) : <Empty title="No matching work" detail="Matching evidence and new activity will appear here." />}</section>
+    <section className="panel"><div className="panel-head"><div><h2>{agent ? 'Attributed work' : 'Review queue'}</h2><p>{visible.length} matching work items{!agent && ` · ${items.filter(inQaQueue).length} in QA · ${items.filter(work => work.stage === 'Ready for release').length} ready for release`}</p></div></div>{visible.length ? visible.map(work => <button key={workKey(work)} className="attention-row" onClick={() => open(work)}><span className={`event-icon ${agent ? '' : 'alert'}`}>{agent ? <Bot size={17} /> : <CircleAlert size={17} />}</span><span><strong>{work.title}</strong><small>{work.id} · {work.repo} · {agent ? (overrides[workKey(work)]?.at(-1)?.note || work.attribution) : [attention(work, asOf).join(' · '), work.workflow?.reviewer].filter(Boolean).join(' · ') || work.workflow?.detail}</small></span><Badge>{work.stage}</Badge><ChevronRight size={16} /></button>) : <Empty title="No matching work" detail="Matching evidence and new activity will appear here." />}</section>
     {agent && <section className="panel attention"><div className="panel-head"><div><h2>Agent activity timeline</h2><p>Source observations for explicitly attributed work</p></div></div><Timeline entries={visible.flatMap(work => work.evidence.map(event => ({ ...event, detail: `${work.id} · ${event.detail}` }))).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 16)} /></section>}</>
 }
 const workKey = (work: Work) => `${work.repo}:${work.kind}:${work.id}`
@@ -331,6 +338,7 @@ export default function Dashboard({ demoSnapshot, demoProducts }: { demoSnapshot
         <label className="scope-field"><span>Product</span><select ref={inDrawer ? undefined : productSelector} value={scope} onChange={event => switchProduct(event.target.value)}>
           <option value="">All products</option>{activeProducts.map(entry => <option value={entry.id} key={entry.id}>{entry.name}</option>)}<option value={unassignedScope}>Unassigned</option>
         </select></label>
+        {showData && <small className="muted">{items.filter(inQaQueue).length} in QA in this view</small>}
         <Link className="manage-products" to={href('/products')} onClick={onNavigate}>Manage products</Link>
       </div>
       {!inDrawer && collapsed && <button className="icon-button compact-product-switch" aria-label="Switch product" title="Switch product" onClick={() => { focusProduct.current = true; setCollapsed(false) }}><Boxes size={17} /></button>}
