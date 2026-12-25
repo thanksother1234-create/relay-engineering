@@ -41,7 +41,7 @@ export function validSignature(secret: string, body: Uint8Array, header: string)
 }
 export async function principal(request: Request) {
   if (!request.headers.get('authorization')?.startsWith('Bearer ')) throw new HttpError(401, 'Sign in to continue.')
-  const clerk = createClerkClient({ secretKey: required('CLERK_SECRET_KEY'), publishableKey: required('VITE_CLERK_PUBLISHABLE_KEY') })
+  const clerk = createClerkClient({ secretKey: required('CLERK_SECRET_KEY'), publishableKey: process.env.VITE_CLERK_PUBLISHABLE_KEY || required('NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY') })
   const session = await clerk.authenticateRequest(request, { authorizedParties: [origin()] })
   const auth = session.toAuth()
   if (!auth?.userId || !auth.sessionId) throw new HttpError(401, 'Sign in to continue.')

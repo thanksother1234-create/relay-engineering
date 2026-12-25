@@ -3,13 +3,14 @@
 Relay is a portfolio control center for engineering delivery, quality evidence and AI-agent activity. The anonymous demo uses the fictional Northstar Engineering workspace and works without sign-in or infrastructure secrets.
 
 - [Public source](https://github.com/thanksother1234-create/relay-engineering)
+- [Production demo](https://relay-engineering.vercel.app)
 - [Architecture, risk register and architecture decisions](docs/architecture.md)
 - [Design system](docs/design-system.md)
 - [Requirements, backlog and verification](docs/delivery.md)
 
 ## Local development
 
-Use Node 24 and npm. Start the demo with `npm ci` and `npm run dev`. Use `npx vercel dev` for the server routes. Copy [.env.example](.env.example) to a local ignored environment file for the private workspace. Browser variables use the `VITE_` prefix. Only the Clerk publishable key belongs there.
+Use Node 24 and npm. Start the demo with `npm ci` and `npm run dev`. Use `npx vercel dev` for the server routes. Copy [.env.example](.env.example) to a local ignored environment file for the private workspace. Browser variables use the `VITE_` prefix. Only the Clerk publishable key belongs there. The Vercel Marketplace integration also sets `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, which Relay recognizes by name in builds and server authentication.
 
 ```bash
 npm run lint
