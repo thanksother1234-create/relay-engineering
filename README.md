@@ -25,7 +25,7 @@ npm run test:e2e
 
 ## Register the GitHub App
 
-The [Relay Engineering for Northstar GitHub App](https://github.com/settings/apps/relay-engineering-for-northstar) is registered for the portfolio owner. To register a separate copy, open **Settings → Developer settings → GitHub Apps → New GitHub App**. The public demo stays on the Vercel alias. GitHub authorization, Clerk sign-in and the workspace API use the separate workspace origin. For a separate deployment, update these three integration URLs and `APP_ORIGIN` to its exact HTTPS workspace origin.
+The [Relay GitHub App](https://github.com/settings/apps/agentic-ai-relay-engineering) is registered for the portfolio owner. To register a separate copy, open **Settings → Developer settings → GitHub Apps → New GitHub App**. The public demo stays on the Vercel alias. GitHub authorization, Clerk sign-in and the workspace API use the separate workspace origin. For a separate deployment, update these three integration URLs and `APP_ORIGIN` to its exact HTTPS workspace origin.
 
 | Setting | Value |
 | --- | --- |
@@ -57,4 +57,8 @@ Start with polling. After verifying the HTTPS webhook endpoint, set `GITHUB_WEBH
 
 **CI evidence assistant** is an optional manual workflow on `main`. It records conclusions for a completed Relay CI run. To add an OpenAI-assisted assessment, set the repository variable `RELAY_CI_ASSISTANT_ENABLED=true` and the Actions secret `RELAY_CI_OPENAI_API_KEY` on an approved account. Only step numbers and conclusion values go to the optional model. Job logs, patches, issue bodies and repository data are excluded from its prompt. The report is advisory and cannot approve, merge, deploy or comment. The default run uses deterministic evidence and does not call a model.
 
-Relay attributes work from explicit configured GitHub bot accounts, supported repository labels, or administrator-entered local evidence. An inferred issue link cites its closing reference. Earliest submitted review time, bounded snapshots, unavailable evidence and production deployment matching are documented in [the architecture notes](docs/architecture.md).
+For verified Codex work, prefix new commit subjects with `agent:codex: ` and label the pull request `agent:codex`. For verified Dot work, use `agent:dot: ` and `agent:dot`. The subject prefix records the convention in Git history. Relay recognizes the GitHub label on the synchronized work item, including eligible issues, and keeps the original GitHub author visible. Supported labels take precedence over recognized GitHub bot accounts. Workspace users can also record a local attribution note in the work details and see it in the audit history.
+
+An empty **AI agent activity** view means the selected repositories have no synchronized items with attribution evidence. Select **All repositories** to check the wider workspace. After labeling a verified GitHub pull request, open **Integrations** and choose **Sync now**. Commit subjects are displayed as commit observations and do not assign authorship to issues or pull requests. Relay reads attribution from authorized GitHub data and local notes.
+
+An inferred issue link cites its closing reference. Earliest submitted review time, bounded snapshots, unavailable evidence and production deployment matching are documented in [the architecture notes](docs/architecture.md).

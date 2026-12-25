@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "git": { "deploymentEnabled": { "review/wayline-relay-pilot": false } },
+  "git": { "deploymentEnabled": { "review/wayline-relay-pilot": false, "review/agent-dot-attribution": false } },
   "rewrites": [
     { "source": "/:view(product|workspace|repositories|backlog|board|pulls|agents|quality|analytics|activity|integrations|settings)", "destination": "/index.html" },
     { "source": "/demo/:path*", "destination": "/index.html" }

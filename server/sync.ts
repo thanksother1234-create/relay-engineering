@@ -22,13 +22,14 @@ const safeLink = (value?: string) => value?.startsWith('https://github.com/') ? 
 const actor = (user: User | null) => user?.login || 'Unknown'
 const knownBotActors = new Set(['copilot[bot]', 'copilot-swe-agent[bot]', 'openai-codex[bot]', 'codex[bot]'])
 export function explicitAttribution(user: User | null, labels: string[]) {
+  const label = labels.find(value => value === 'agent:dot' || /^agent:(copilot|codex|claude)$/i.test(value))
+  if (label) return `Explicit repository label · ${label}`
   if (user?.type === 'Bot' && knownBotActors.has(user.login.toLowerCase())) return `GitHub bot author · ${user.login}`
-  const label = labels.find(value => /^(agent:copilot|agent:codex|agent:claude)$/i.test(value))
-  return label ? `Explicit repository label · ${label}` : undefined
 }
 const matches = (list: string[], value: string) => list.some(entry => entry.toLowerCase() === value)
 function base(raw: Issue, repo: string, kind: Work['kind']): Work {
   const labels = raw.labels.map(label => label.name)
+  const attribution = explicitAttribution(raw.user, labels)
   const priority = (['Critical', 'High', 'Medium', 'Low'] as const).find(level => matches(labels, `priority:${level.toLowerCase()}`)) || 'Unspecified'
   const url = safeLink(raw.html_url)
   const linked = kind === 'pull' ? raw.body?.match(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/i)?.[1] : undefined
@@ -37,9 +38,9 @@ function base(raw: Issue, repo: string, kind: Work['kind']): Work {
     priority, author: actor(raw.user), owner: raw.assignee ? actor(raw.assignee) : 'Unassigned',
     labels, check: 'Unavailable', created: raw.created_at, updated: raw.updated_at, url,
     linked: linked ? `#${linked}` : undefined, description: raw.body || 'No description provided.',
-    evidence: [{ title: kind === 'pull' ? 'Pull request observed' : 'Issue observed', at: raw.updated_at, detail: `GitHub reports ${raw.state}.`, url },
+    evidence: [{ title: kind === 'pull' ? 'Pull request observed' : 'Issue observed', at: raw.updated_at, detail: `GitHub reports ${raw.state}.${attribution ? ` ${attribution}.` : ''}`, url },
       ...(linked ? [{ title: 'Issue relationship inferred', at: raw.updated_at, detail: `A closing reference to #${linked} appears in the PR description.`, url }] : [])],
-    attribution: explicitAttribution(raw.user, labels),
+    attribution,
   }
 }
 

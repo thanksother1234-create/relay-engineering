@@ -3,7 +3,7 @@ import { demo } from '../src/demo'
 import { attention, measures, median, throughput } from '../src/domain'
 import { authorizedRepositories, authorizeUrl, GitHubError, paginate } from '../server/github'
 import { nonce, readCookie, seal, sha, unseal, validSignature } from '../server/security'
-import { explicitAttribution } from '../server/sync'
+import { explicitAttribution, synchronize } from '../server/sync'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
@@ -19,7 +19,48 @@ it('attributes work only from explicit supported source evidence', () => {
   expect(explicitAttribution({ login: 'codex[bot]', type: 'User' }, [])).toBeUndefined()
   expect(explicitAttribution({ login: 'unrelated[bot]', type: 'Bot' }, ['contains copilot'])).toBeUndefined()
   expect(explicitAttribution({ login: 'copilot-swe-agent[bot]', type: 'Bot' }, [])).toContain('GitHub bot author')
-  expect(explicitAttribution(null, ['agent:codex'])).toContain('Explicit repository label')
+  expect(explicitAttribution(null, ['agent:codex'])).toBe('Explicit repository label · agent:codex')
+  expect(explicitAttribution({ login: 'codex[bot]', type: 'Bot' }, ['agent:dot'])).toBe('Explicit repository label · agent:dot')
+  expect(explicitAttribution({ login: 'dot', type: 'User' }, ['agent:dot-review', 'agent:DOT', 'claimed agent:dot'])).toBeUndefined()
+  expect(explicitAttribution({ login: 'dependabot[bot]', type: 'Bot' }, [])).toBeUndefined()
+})
+
+it('syncs label evidence to the work audit and activity without inferring authorship from commit subjects', async () => {
+  const updated = new Date().toISOString()
+  const makePull = (number: number, label?: string) => ({
+    number, title: 'agent:dot: Demonstrate a synchronized record', body: null,
+    state: 'open', html_url: `https://github.com/owner/repo/pull/${number}`,
+    created_at: updated, updated_at: updated, user: { login: 'maintainer', type: 'User' }, assignee: null,
+    labels: label ? [{ name: label }] : [], draft: false, merged_at: null, merge_commit_sha: null,
+    head: { sha: `head-${number}` }, base: { ref: 'main' },
+  })
+  let pulls = [makePull(1, 'agent:dot'), makePull(2, 'agent:codex'), makePull(3)]
+  const commitUrl = 'https://github.com/owner/repo/commit/abcdef1234567890'
+  vi.stubGlobal('fetch', vi.fn(async (rawUrl: string) => {
+    const path = new URL(rawUrl).pathname.replace('/repos/owner/repo', '')
+    if (path === '/pulls') return Response.json(pulls)
+    if (path === '/issues' || path === '/deployments' || path === '/rules/branches/main' || /^\/pulls\/\d+\/reviews$/.test(path)) return Response.json([])
+    if (path === '/commits') return Response.json([{ sha: 'abcdef1234567890', html_url: commitUrl, commit: { message: 'agent:dot: Example commit', committer: { date: updated } } }])
+    if (/^\/commits\/head-\d+\/check-runs$/.test(path)) return Response.json({ check_runs: [] })
+    throw new Error(`Unexpected GitHub path ${path}`)
+  }))
+
+  const repo = { id: 1, installation: 2, full_name: 'owner/repo', description: null, language: null }
+  const snapshot = await synchronize(repo, 'test-token', null)
+  for (const [id, agent] of [['#1', 'dot'], ['#2', 'codex']]) {
+    const attribution = `Explicit repository label · agent:${agent}`
+    const work = snapshot.items.find(item => item.id === id)
+    expect(work).toMatchObject({ attribution, author: 'maintainer' })
+    expect(work?.evidence).toEqual([{ title: 'Pull request observed', at: updated, detail: `GitHub reports open. ${attribution}.`, url: `https://github.com/owner/repo/pull/${id.slice(1)}` }])
+    expect(snapshot.activity).toContainEqual(work?.evidence[0])
+  }
+  expect(snapshot.items.find(item => item.id === '#3')?.attribution).toBeUndefined()
+  expect(snapshot.activity).toContainEqual({ title: 'Commit observed', at: updated, detail: 'abcdef12 · agent:dot: Example commit', url: commitUrl })
+
+  pulls = [makePull(1), ...pulls.slice(1)]
+  const refreshed = await synchronize(repo, 'test-token', snapshot)
+  expect(refreshed.items.find(item => item.id === '#1')?.attribution).toBeUndefined()
+  expect(refreshed.activity.some(event => event.detail.includes('Explicit repository label · agent:dot'))).toBe(false)
 })
 
 it('builds GitHub authorization using a fixed callback and S256 challenge', () => {

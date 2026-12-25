@@ -190,10 +190,23 @@ function Analytics({ items, asOf, days }: { items: Work[]; asOf: string; days: n
   })}</tbody></table></div></section></>
 }
 function Operations({ items, asOf, open, agent, overrides }: { items: Work[]; asOf: string; open: (work: Work) => void; agent: boolean; overrides: AttributionHistory }) {
-  const visible = items.filter(work => agent ? work.attribution || overrides[workKey(work)] : attention(work, asOf).length)
-  return <><div className="notice">{agent ? <Bot size={18} /> : <ShieldCheck size={18} />}<span>{agent ? 'Attribution requires explicit author, label, metadata or manual evidence. Unattributed records remain unknown.' : 'Rules flag blockers, failed checks, requested changes, inactivity and missing deployment evidence. Passing CI is one input to human review.'}</span></div>
-    <section className="panel"><div className="panel-head"><div><h2>{agent ? 'Attributed work' : 'Review queue'}</h2><p>{visible.length} matching work items</p></div></div>{visible.length ? visible.map(work => <button key={workKey(work)} className="attention-row" onClick={() => open(work)}><span className={`event-icon ${agent ? '' : 'alert'}`}>{agent ? <Bot size={17} /> : <CircleAlert size={17} />}</span><span><strong>{work.title}</strong><small>{work.id} · {work.repo} · {agent ? (overrides[workKey(work)]?.at(-1)?.note || work.attribution) : attention(work, asOf).join(' · ')}</small></span><Badge>{work.stage}</Badge><ChevronRight size={16} /></button>) : <Empty title="No matching work" detail="Matching evidence and new activity will appear here." />}</section>
-    {agent && <section className="panel attention"><div className="panel-head"><div><h2>Agent activity timeline</h2><p>Source observations for explicitly attributed work</p></div></div><Timeline entries={visible.flatMap(work => work.evidence.map(event => ({ ...event, detail: `${work.id} · ${event.detail}` }))).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 16)} /></section>}</>
+  const visible = items.filter(work => agent ? work.attribution || overrides[workKey(work)]?.length : attention(work, asOf).length)
+  return <><div className="notice">{agent ? <Bot size={18} /> : <ShieldCheck size={18} />}<span>{agent ? 'Attribution comes from supported GitHub labels, recognized bot authors, or workspace notes. Work without evidence remains unattributed.' : 'Rules flag blockers, failed checks, requested changes, inactivity and missing deployment evidence. Passing CI is one input to human review.'}</span></div>
+    <section className="panel">
+      <div className="panel-head"><div><h2>{agent ? 'Attributed work' : 'Review queue'}</h2><p>{visible.length} matching work items</p></div></div>
+      {visible.length ? visible.map(work => {
+        const note = overrides[workKey(work)]?.at(-1)?.note
+        const detail = agent ? (note ? `Manual categorization · ${note}` : work.attribution) : attention(work, asOf).join(' · ')
+        return <button key={workKey(work)} className="attention-row" onClick={() => open(work)}>
+          <span className={`event-icon ${agent ? '' : 'alert'}`}>{agent ? <Bot size={17} /> : <CircleAlert size={17} />}</span>
+          <span><strong>{work.title}</strong><small>{work.id} · {work.repo} · {detail}</small></span>
+          <Badge>{work.stage}</Badge><ChevronRight size={16} />
+        </button>
+      }) : agent
+        ? <Empty title="No attributed work in this view" detail="Try All repositories. For verified Dot or Codex work in a connected repository, apply agent:dot or agent:codex on the GitHub pull request, then choose Sync now in Integrations." />
+        : <Empty title="No matching work" detail="Matching evidence and new activity will appear here." />}
+    </section>
+    {agent && visible.length > 0 && <section className="panel attention"><div className="panel-head"><div><h2>Agent activity timeline</h2><p>Observed events for attributed work</p></div></div><Timeline entries={visible.flatMap(work => work.evidence.map(event => ({ ...event, detail: `${work.id} · ${event.detail}` }))).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 16)} /></section>}</>
 }
 const workKey = (work: Work) => `${work.repo}:${work.kind}:${work.id}`
 const headings: Record<string, [string, string]> = {

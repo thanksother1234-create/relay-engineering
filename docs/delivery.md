@@ -29,3 +29,7 @@ A separate live read of the public Relay repository found three closed issues in
 The public product page offers the interactive demo at /demo. Northstar fixtures are loaded only on demo routes. Signed-in users enter /workspace or an existing workspace route. The repository filter and health panel share the authorized GitHub snapshot. An unavailable connection displays a setup or retry state.
 
 Verification covers a signed-in backlog, repository filtering and health from a GitHub-backed test snapshot, expired authorization, and signed-out routes. Browser coverage includes the product and demo at all six supported widths.
+
+## Agent attribution review
+
+Dot and Codex attribution is exercised with simulated GitHub pull responses, including label removal, unlabeled work, and the source observation shown in the audit and activity timeline. The browser check uses the demo to verify empty and populated views. A live connected-workspace sync of a Dot-labeled record awaits independent review and release approval.

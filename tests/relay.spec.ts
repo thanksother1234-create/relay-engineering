@@ -79,8 +79,18 @@ test('Wayline pilot keeps filters, density and detail keyboard navigation in dar
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
 
+test('agent activity explains missing attribution without filling the timeline', async ({ page }) => {
+  await page.goto('/demo/agents?repo=client-portal')
+  await expect(page.getByText('No attributed work in this view')).toBeVisible()
+  await expect(page.getByText(/apply agent:dot or agent:codex.*Sync now in Integrations/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Agent activity timeline' })).toHaveCount(0)
+  await page.getByRole('combobox', { name: 'Repository', exact: true }).selectOption('')
+  await expect(page.getByRole('heading', { name: 'Agent activity timeline' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /RISK-87.*Explicit demo agent assignment/ })).toBeVisible()
+})
+
 test('signed-out workspace routes present the product page instead of demo records', async ({ page }) => {
-  for (const route of ['/workspace', '/backlog', '/integrations']) {
+  for (const route of ['/workspace', '/backlog', '/agents', '/integrations']) {
     await page.goto(route)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('See what moves engineering work forward.')
     await expect(page.getByText('Northstar Engineering')).toHaveCount(0)
