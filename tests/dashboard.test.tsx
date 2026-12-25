@@ -4,6 +4,7 @@ import { afterEach, beforeAll, expect, it } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import Dashboard from '../src/dashboard'
+import { demo } from '../src/demo'
 
 beforeAll(() => {
   Object.defineProperties(HTMLDialogElement.prototype, {
@@ -13,7 +14,7 @@ beforeAll(() => {
 })
 afterEach(cleanup)
 it('opens delivery details and preserves a backlog filter', () => {
-  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={['/backlog?stage=Blocked']}><Dashboard /></MemoryRouter></QueryClientProvider>)
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={['/demo/backlog?stage=Blocked']}><Dashboard demoSnapshot={demo} /></MemoryRouter></QueryClientProvider>)
   const filter = screen.getByRole('combobox', { name: 'Status' })
   expect(filter).toHaveValue('Blocked')
   fireEvent.click(screen.getByRole('button', { name: /PLAT-142/ }))

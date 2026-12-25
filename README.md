@@ -3,7 +3,8 @@
 Relay is a portfolio control center for engineering delivery, quality evidence and AI-agent activity. The anonymous demo uses the fictional Northstar Engineering workspace and works without sign-in or infrastructure secrets.
 
 - [Public source](https://github.com/thanksother1234-create/relay-engineering)
-- [Public demo](https://relay-engineering.vercel.app)
+- [Product page](https://relay-engineering.vercel.app)
+- [Interactive demo](https://relay-engineering.vercel.app/demo)
 - [Private workspace sign-in](https://relay.rileygr.dev/integrations)
 - [Architecture, risk register and architecture decisions](docs/architecture.md)
 - [Design system](docs/design-system.md)

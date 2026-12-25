@@ -2,7 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "rewrites": [
-    { "source": "/:view(repositories|backlog|board|pulls|agents|quality|analytics|activity|integrations|settings)", "destination": "/index.html" }
+    { "source": "/:view(product|workspace|repositories|backlog|board|pulls|agents|quality|analytics|activity|integrations|settings)", "destination": "/index.html" },
+    { "source": "/demo/:path*", "destination": "/index.html" }
   ],
   "headers": [{ "source": "/(.*)", "headers": [
     { "key": "X-Content-Type-Options", "value": "nosniff" },

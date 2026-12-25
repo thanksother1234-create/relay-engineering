@@ -23,3 +23,9 @@ Clerk Hobby and a dedicated Neon Free database serve the private workspace. The 
 The GitHub App is installed only on `thanksother1234-create/relay-engineering`. A live repository-scoped installation token returned exactly that repository. Initial and incremental read-only synchronization completed without permission warnings.
 
 A separate live read of the public Relay repository found three closed issues in GitHub and zero retained by the current board mapping. Incremental sync returned no duplicate work keys. The closed-issue behavior is tracked in [issue #1](https://github.com/thanksother1234-create/relay-engineering/issues/1).
+
+## Product and workspace separation
+
+The public product page offers the interactive demo at /demo. Northstar fixtures are loaded only on demo routes. Signed-in users enter /workspace or an existing workspace route. The repository filter and health panel share the authorized GitHub snapshot. An unavailable connection displays a setup or retry state.
+
+Verification covers a signed-in backlog, repository filtering and health from a GitHub-backed test snapshot, expired authorization, and signed-out routes. Browser coverage includes the product and demo at all six supported widths.

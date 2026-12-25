@@ -278,3 +278,27 @@ dialog.drawer { margin: 0 0 0 auto; width: min(520px, 100%); height: 100dvh; max
   .dialog-body .icon-button { min-width: 44px }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important } }
+
+.workspace-empty { padding: 22px; display: grid; justify-items: start; gap: 10px }
+.workspace-empty p, .workspace-loading { color: var(--muted) }
+.workspace-loading { padding: 24px }
+.product-page { min-height: 100dvh; background: var(--page); color: var(--ink) }
+.product-header, .product-main { max-width: 1176px; margin-inline: auto; padding-inline: clamp(16px, 5vw, 54px) }
+.product-header { min-height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 16px }
+.product-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-size: 21px; font-weight: 750 }
+.product-main { padding-block: clamp(38px, 9vw, 138px) 52px }
+.product-hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); align-items: center; gap: clamp(24px, 6vw, 90px) }
+.product-hero h1 { color: var(--ink); font-size: clamp(36px, 5.7vw, 66px); line-height: 1.07; letter-spacing: -0.055em; max-width: 15ch; margin: 0 }
+.product-hero p { color: var(--muted); font-size: clamp(15px, 2vw, 18px); line-height: 1.55; margin: 15px 0 0; max-width: 48ch }
+.product-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 24px }
+.product-page .button { min-height: 44px }
+.product-hero .product-demo-note { font-size: 13px; margin-top: 12px }
+.product-features { display: grid; gap: 1px; border: 1px solid var(--line); padding: 1px; background: var(--line); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow) }
+.product-feature { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 15px; padding: clamp(17px, 3vw, 28px); align-items: start; background: var(--panel) }
+.product-feature h2 { margin: 0; font-size: 17px; color: var(--ink) }
+.product-feature p { font-size: 14px; margin-top: 4px }
+.product-feature-icon { background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px }
+@media (max-width: 700px) {
+  .product-header { min-height: 62px }
+  .product-hero { grid-template-columns: minmax(0, 1fr); gap: 30px }
+}
