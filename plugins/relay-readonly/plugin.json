@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "relay-readonly",
+  "version": "0.1.0",
+  "description": "Read-only Relay product delivery and release evidence for a fictional local workspace.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Relay",
+        "shortDescription": "Review product delivery and release evidence from a local demo."
+      }
+    }
+  }
+}
