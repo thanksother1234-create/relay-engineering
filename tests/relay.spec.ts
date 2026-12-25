@@ -28,6 +28,8 @@ test('mobile navigation, search, issue detail and theme work together', async ({
   await page.getByRole('textbox', { name: 'Search workspace' }).fill('PLAT-142')
   await page.getByRole('dialog').getByRole('button', { name: /settlement retry/i }).tap()
   await expect(page.getByRole('dialog').getByRole('heading', { name: /settlement retry/i })).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Verification', exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('checkbox').first()).toBeDisabled()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.goto('/demo/settings')

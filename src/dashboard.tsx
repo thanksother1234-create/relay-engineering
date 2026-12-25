@@ -1,9 +1,17 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Bell, Bot, CalendarDays, ChartNoAxesCombined, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleDot, Clock3, Columns3, ExternalLink, FolderGit2, GitMerge, GitPullRequest, GitFork as Github, LayoutDashboard, List, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plug, Search, Settings, ShieldCheck, Sun, X, Zap } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { attention, elapsed, measures, stages, terminal, throughput, type AttributionHistory, type Evidence, type Snapshot, type Work } from './domain'
 import { Account, ConnectedWorkspace, useIdentity, WorkspaceRequestError } from './identity'
+
+const MarkdownRenderer = lazy(() => import('./markdown').then(module => ({ default: module.MarkdownContent })))
+
+function MarkdownContent(props: ComponentProps<typeof MarkdownRenderer>) {
+  return <Suspense fallback={<p className="muted" role="status">Loading description…</p>}>
+    <MarkdownRenderer {...props} />
+  </Suspense>
+}
 
 const primary = [
   ['/', 'Overview', LayoutDashboard],
@@ -53,7 +61,7 @@ function WorkDetails({ work, items, open, close, asOf, override, setOverride }: 
   const [saving, setSaving] = useState(false)
   return <Modal title={`${work.id} · ${work.repo}`} close={close} drawer>
     <div className="detail-content"><div className="row"><Badge>{work.stage}</Badge><Badge>{work.priority}</Badge></div><h1>{work.title}</h1>
-      <p className="description">{work.description}</p>
+      <MarkdownContent text={work.description} repository={work.repo} source={work.url} />
       {work.url && <a className="button" href={work.url} target="_blank" rel="noreferrer"><Github size={16} /> View on GitHub <ExternalLink size={14} /></a>}
       <dl className="detail-grid"><div><dt>Assignee</dt><dd>{work.owner}</dd></div><div><dt>Author</dt><dd>{work.author}</dd></div><div><dt>Updated</dt><dd>{timestamp(work.updated)}</dd></div><div><dt>Latest CI evidence</dt><dd><Badge>{related?.kind === 'pull' ? related.check : work.check}</Badge></dd></div></dl>
       <h3>Linked work</h3>{related ? <button className="linked button" onClick={() => open(related)}><GitPullRequest size={16} />{related.id} · {related.title}<ArrowRight size={15} /></button> : <p className="muted">No linked work in this snapshot.</p>}
@@ -296,7 +304,7 @@ export default function Dashboard({ demoSnapshot }: { demoSnapshot?: Snapshot })
         {showData && active === '/analytics' && <Analytics items={items} asOf={snapshot.asOf} days={days} />}
         {showData && (active === '/quality' || active === '/agents') && <Operations items={items} asOf={snapshot.asOf} open={openWork} agent={active === '/agents'} overrides={overrides} />}
         {showData && active === '/activity' && <section className="panel"><div className="panel-head"><div><h2>Source activity</h2><p>Issue, review, check and deployment observations</p></div></div><Timeline entries={selectedRepo ? items.flatMap(work => work.evidence).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 35) : snapshot.activity.slice(0, 35)} /></section>}
-        {showData && active === '/repositories' && <div className="repository-grid">{snapshot.repositories.filter(repository => !selectedRepo || repository.name === selectedRepo).map((repository, index) => <section className="panel repo-card" key={repository.name}><span className={`repo-icon color-${index % 4}`}><FolderGit2 size={20} /></span><h2>{repository.name}</h2><p>{repository.description}</p><div className="row"><Badge>{repository.language}</Badge><button className="button quiet" onClick={() => link(`/board?repo=${encodeURIComponent(repository.name)}`)}>View delivery <ArrowRight size={15} /></button></div></section>)}{!snapshot.repositories.length && <Empty title="No repositories synchronized" detail="Open Integrations to add your first repository." />}</div>}
+        {showData && active === '/repositories' && <div className="repository-grid">{snapshot.repositories.filter(repository => !selectedRepo || repository.name === selectedRepo).map((repository, index) => <section className="panel repo-card" key={repository.name}><span className={`repo-icon color-${index % 4}`}><FolderGit2 size={20} /></span><h2>{repository.name}</h2><MarkdownContent text={repository.description} repository={repository.name} /><div className="row"><Badge>{repository.language}</Badge><button className="button quiet" onClick={() => link(`/board?repo=${encodeURIComponent(repository.name)}`)}>View delivery <ArrowRight size={15} /></button></div></section>)}{!snapshot.repositories.length && <Empty title="No repositories synchronized" detail="Open Integrations to add your first repository." />}</div>}
         {active === '/integrations' && <ConnectedWorkspace onSync={() => { void query.refetch(); navigate('/workspace') }} refresh={() => void query.refetch()} />}
         {active === '/settings' && <section className="panel preferences"><div className="panel-head"><div><h2>Appearance</h2><p>Your theme preference is saved on this device.</p></div></div><div className="filters"><button className="button" aria-pressed={theme === 'light'} onClick={() => setTheme('light')}><Sun size={16} /> Light</button><button className="button" aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}><Moon size={16} /> Dark</button>{!isDemo && <button className="button" onClick={() => link('/integrations')}><Plug size={16} /> Workspace access</button>}</div></section>}
         {!active && <button className="button" onClick={() => link('/')}><ArrowLeft size={16} /> Return to overview</button>}
