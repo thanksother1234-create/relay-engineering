@@ -15,3 +15,11 @@ The hosted demo ships with fake data. Provider credentials and live workspace va
 ## Local verification
 
 Passed lint, strict TypeScript, 9 Vitest tests, production build, and 8 Playwright tests. Browser verification exercised 320, 390, 768, 1024, 1440, and 1920 pixel layouts plus keyboard search, mobile navigation, and theme persistence. The disposable database tests exercised forged repository selections, OAuth state and replay, wrong-session completion, workspace isolation, disconnect, attribution history, and signed webhook deduplication. Live provider credentials are still required for the hosted connection rehearsal.
+
+## Production integration checks
+
+Clerk Hobby and a dedicated Neon Free database serve the private workspace. The public Vercel alias remains an anonymous demo entry. The private workspace uses `https://relay.rileygr.dev` for Clerk, GitHub OAuth and signed webhook requests. The old alias cannot consume pending OAuth state.
+
+The GitHub App is installed only on `thanksother1234-create/relay-engineering`. A live repository-scoped installation token returned exactly that repository. Initial and incremental read-only synchronization completed without permission warnings.
+
+A separate live read of the public Relay repository found three closed issues in GitHub and zero retained by the current board mapping. Incremental sync returned no duplicate work keys. The closed-issue behavior is tracked in [issue #1](https://github.com/thanksother1234-create/relay-engineering/issues/1).

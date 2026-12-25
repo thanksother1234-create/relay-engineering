@@ -4,7 +4,9 @@ import { ExternalLink, GitFork as Github, RefreshCw } from 'lucide-react'
 
 type Request = <T = unknown>(body?: Record<string, unknown>) => Promise<T>
 interface Identity { configured: boolean; user: string | null; request: Request }
-const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
+const workspaceOrigin = import.meta.env.VITE_RELAY_WORKSPACE_ORIGIN
+const onWorkspaceOrigin = !workspaceOrigin || workspaceOrigin === window.location.origin
+const publishableKey = onWorkspaceOrigin ? import.meta.env.VITE_CLERK_PUBLISHABLE_KEY : ''
 const IdentityContext = createContext<Identity>({ configured: false, user: null, request: async () => { throw new Error('Authentication is unavailable.') } })
 export const useIdentity = () => useContext(IdentityContext)
 function Session({ children }: { children: ReactNode }) {
@@ -64,7 +66,7 @@ export function ConnectedWorkspace({ connected, setWorkspace, refresh }: { conne
   })
   return <section className="panel preferences"><div className="panel-head"><div><h2><Github size={19} /> GitHub App</h2><p>Read-only repository synchronization with per-user access checks.</p></div></div>
     <div className="integration-body">
-      {!configured && <p className="notice">This deployment is running the public demo. GitHub connection becomes available when the operator configures Clerk, Neon and the GitHub App.</p>}
+      {!configured && (onWorkspaceOrigin ? <p className="notice">This deployment is running the public demo. GitHub connection becomes available when the operator configures Clerk, Neon and the GitHub App.</p> : <a className="button primary justify-self-start" href={new URL('/integrations', workspaceOrigin).href}><Github size={17} /> Open private workspace <ExternalLink size={14} /></a>)}
       {configured && !user && <SignInButton mode="modal"><button className="button primary"><Github size={17} /> Sign in to connect GitHub</button></SignInButton>}
       {user && <>
         {callback === 'failed' && <p role="alert" className="notice">GitHub authorization did not finish. Start the connection again.</p>}

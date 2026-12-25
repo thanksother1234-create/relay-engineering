@@ -8,6 +8,7 @@ export default {
   async fetch(request: Request) {
     try {
       const identity = await principal(request)
+      if (new URL(request.url).origin !== origin()) throw new HttpError(403, 'Use the private workspace domain.')
       if (request.method === 'GET') return json(await workspace(identity.user))
       if (request.method !== 'POST') throw new HttpError(405, 'Method unavailable.')
       if (request.headers.get('origin') !== origin() || !request.headers.get('content-type')?.startsWith('application/json')) throw new HttpError(403, 'A same-origin JSON request is required.')

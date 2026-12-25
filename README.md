@@ -3,7 +3,8 @@
 Relay is a portfolio control center for engineering delivery, quality evidence and AI-agent activity. The anonymous demo uses the fictional Northstar Engineering workspace and works without sign-in or infrastructure secrets.
 
 - [Public source](https://github.com/thanksother1234-create/relay-engineering)
-- [Production demo](https://relay-engineering.vercel.app)
+- [Public demo](https://relay-engineering.vercel.app)
+- [Private workspace sign-in](https://relay.rileygr.dev/integrations)
 - [Architecture, risk register and architecture decisions](docs/architecture.md)
 - [Design system](docs/design-system.md)
 - [Requirements, backlog and verification](docs/delivery.md)
@@ -23,14 +24,14 @@ npm run test:e2e
 
 ## Register the GitHub App
 
-The [Relay Engineering for Northstar GitHub App](https://github.com/settings/apps/relay-engineering-for-northstar) is registered for the portfolio owner. To register a separate copy, open **Settings → Developer settings → GitHub Apps → New GitHub App**. Use the following URLs for the intended production alias. If Vercel assigns a different alias, change every URL and `APP_ORIGIN` to the same exact HTTPS origin.
+The [Relay Engineering for Northstar GitHub App](https://github.com/settings/apps/relay-engineering-for-northstar) is registered for the portfolio owner. To register a separate copy, open **Settings → Developer settings → GitHub Apps → New GitHub App**. The public demo stays on the Vercel alias. GitHub authorization, Clerk sign-in and the workspace API use the separate workspace origin. For a separate deployment, update these three integration URLs and `APP_ORIGIN` to its exact HTTPS workspace origin.
 
 | Setting | Value |
 | --- | --- |
 | Homepage | `https://relay-engineering.vercel.app` |
-| Authorization callback URL | `https://relay-engineering.vercel.app/api/github-callback` with exact matching |
-| Setup URL | `https://relay-engineering.vercel.app/integrations` |
-| Webhook URL | `https://relay-engineering.vercel.app/api/github-webhook` |
+| Authorization callback URL | `https://relay.rileygr.dev/api/github-callback` with exact matching |
+| Setup URL | `https://relay.rileygr.dev/integrations` |
+| Webhook URL | `https://relay.rileygr.dev/api/github-webhook` |
 | Expire user authorization tokens | Enabled |
 | Request user authorization during installation | Disabled. Relay starts its own PKCE flow. |
 | Redirect on repository changes | Optional. Relay independently verifies current access. |

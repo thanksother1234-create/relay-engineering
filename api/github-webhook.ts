@@ -1,5 +1,5 @@
 import { pool } from '../server/db.js'
-import { errorResponse, HttpError, json, readBounded, required, validSignature } from '../server/security.js'
+import { errorResponse, HttpError, json, origin, readBounded, required, validSignature } from '../server/security.js'
 
 const supported = new Set(['installation', 'installation_repositories', 'issues', 'pull_request', 'pull_request_review', 'check_run', 'check_suite', 'deployment', 'deployment_status', 'push', 'workflow_run'])
 export default {
@@ -7,6 +7,7 @@ export default {
     try {
       if (request.method !== 'POST') throw new HttpError(405, 'Method unavailable.')
       if (process.env.GITHUB_WEBHOOK_ENABLED !== 'true') throw new HttpError(404, 'Webhook ingestion is disabled.')
+      if (new URL(request.url).origin !== origin()) throw new HttpError(404, 'Webhook unavailable on this domain.')
       const body = await readBounded(request, 2_000_000)
       if (!validSignature(required('GITHUB_WEBHOOK_SECRET'), body, request.headers.get('x-hub-signature-256') || '')) throw new HttpError(401, 'Invalid signature.')
       const event = request.headers.get('x-github-event')

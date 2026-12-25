@@ -1,11 +1,13 @@
 import { pool } from '../server/db.js'
 import { exchange } from '../server/github.js'
-import { errorResponse, origin, readCookie, seal, sha } from '../server/security.js'
+import { errorResponse, json, origin, readCookie, seal, sha } from '../server/security.js'
 
 export default {
   async fetch(request: Request) {
     let base: string
     try { base = origin() } catch (error) { return errorResponse(error) }
+    const requestUrl = new URL(request.url)
+    if (requestUrl.origin !== base) return json({ error: 'Resume GitHub authorization from the private workspace domain.' }, 400)
     const secure = base.startsWith('https:') ? '; Secure' : ''
     const finish = (status: string, continuation?: string) => {
       const headers = new Headers({
@@ -18,7 +20,7 @@ export default {
     }
     try {
       if (request.method !== 'GET') return finish('failed')
-      const { searchParams } = new URL(request.url)
+      const { searchParams } = requestUrl
       const state = searchParams.get('state')
       const code = searchParams.get('code')
       const cookie = readCookie(request, 'relay_oauth')
