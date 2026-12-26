@@ -1,5 +1,5 @@
 import { day, type Check, type Evidence, type Snapshot, type Stage, type Work } from '../src/domain.js'
-import { GitHubError, paginate, type AuthorizedRepository } from './github.js'
+import { GitHubError, paginate as paginateGitHub, type AuthorizedRepository } from './github.js'
 
 interface User { login: string; type?: string }
 interface Issue {
@@ -52,7 +52,8 @@ async function optional<T>(name: string, warnings: Set<string>, request: Promise
   }
 }
 
-export async function synchronize(repo: AuthorizedRepository, token: string, previous: Snapshot | null): Promise<Snapshot> {
+export async function synchronize(repo: AuthorizedRepository, token: string, previous: Snapshot | null, signal?: AbortSignal): Promise<Snapshot> {
+  const paginate: typeof paginateGitHub = (path, token, unpack, stop) => paginateGitHub(path, token, unpack, stop, signal)
   const now = new Date().toISOString()
   const cutoff = previous ? new Date(Date.parse(previous.asOf) - 5 * 60_000).toISOString() : new Date(Date.parse(now) - 90 * day).toISOString()
   const [owner, name] = repo.full_name.split('/').map(encodeURIComponent)

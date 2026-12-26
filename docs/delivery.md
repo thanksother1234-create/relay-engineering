@@ -30,6 +30,8 @@ The public product page offers the interactive demo at /demo. Northstar fixtures
 
 Verification covers a signed-in backlog, repository filtering and health from a GitHub-backed test snapshot, expired authorization, and signed-out routes. Browser coverage includes the product and demo at all six supported widths.
 
+The header filter review uses fictional browser data and disposable signed-in fixtures. It covers keeping an assigned teammate filter active when a product change clears an incompatible repository. Live signed-in smoke verification is part of the release handoff.
+
 ## Agent attribution review
 
 Dot and Codex attribution is exercised with simulated GitHub pull responses, including label removal, unlabeled work, and the source observation shown in the audit and activity timeline. The browser check uses the demo to verify empty and populated views. A live connected-workspace sync of a Dot-labeled record awaits independent review and release approval.
