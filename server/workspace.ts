@@ -4,7 +4,7 @@ import type { AttributionHistory, Repository, Snapshot, Work } from '../src/doma
 import type { IssueActivityPage } from '../src/issue-activity-types.js'
 import { pool, transaction } from './db.js'
 import { authorizedRepositories, GitHubError, installationToken, issueTimelinePage, type AuthorizedRepository } from './github.js'
-import { issueActivityPageLimit, parseIssueTimeline } from './issue-activity.js'
+import { issueActivityPageLimit, parseIssueTimeline, VerifiedTimelineUnavailable } from './issue-activity.js'
 import { productId, productInput, readProducts, setProductArchived, writeProduct } from './products.js'
 import { HttpError, seal, sha, unseal } from './security.js'
 import { synchronize } from './sync.js'
@@ -63,32 +63,42 @@ export async function issueActivity(user: string, repositoryId: unknown, issue: 
     throw new HttpError(400, 'Choose a valid issue and timeline page.')
   }
   const unavailable = () => new HttpError(404, 'Issue unavailable in this workspace.')
+  const issueDenied = (error: unknown) => error instanceof GitHubError
+    && (error.upstream === 404 || error.upstream === 410 || (error.upstream === 403 && error.status !== 429))
   const local = await issueSelection(pool(), user, repositoryId, issue)
   if (!local) throw unavailable()
   const timeout = AbortSignal.timeout(22_000)
-  try {
-    const verified = await access(user, timeout)
-    if (!verified) throw new HttpError(401, 'Connect GitHub to continue.')
-    const repo = verified.visible.get(repositoryId)
-    if (!repo || repo.installation !== Number(local.installation_id)) throw unavailable()
-    const source = await issueTimelinePage(repo, issue, page, verified.token, timeout)
-
-    return await transaction(async client => {
-      await lockConnection(client, user, verified.grant, 'share')
-      const current = await issueSelection(client, user, repositoryId, issue)
-      if (!current || current.installation_id !== local.installation_id || current.generation !== local.generation) throw unavailable()
-      return {
-        entries: parseIssueTimeline(source.data, source.issueUrl, page),
-        nextPage: source.more && page < issueActivityPageLimit ? page + 1 : null,
-        limited: source.more && page === issueActivityPageLimit,
-        fetchedAt: new Date().toISOString(),
-      }
-    })
-  } catch (error) {
-    if (error instanceof GitHubError && (error.upstream === 404 || error.upstream === 410 || (error.upstream === 403 && error.status !== 429))) throw unavailable()
-    if (timeout.aborted) throw new HttpError(502, 'GitHub timeline request timed out. Try again.')
+  const verified = await access(user, timeout).catch((error: unknown) => {
+    if (issueDenied(error)) throw unavailable()
+    if (timeout.aborted && error === timeout.reason) throw new HttpError(502, 'GitHub access could not be verified. Try again.')
     throw error
-  }
+  })
+  if (!verified) throw new HttpError(401, 'Connect GitHub to continue.')
+  const repo = verified.visible.get(repositoryId)
+  if (!repo || repo.installation !== Number(local.installation_id)) throw unavailable()
+
+  const result = await issueTimelinePage(repo, issue, page, verified.token, timeout).then(source => ({ source }), (error: unknown) => {
+    if (issueDenied(error)) throw unavailable()
+    if (error instanceof GitHubError && error.status === 429) return { status: 429 } as const
+    if ((timeout.aborted && error === timeout.reason) || (error instanceof GitHubError && error.upstream >= 500)) return { status: 502 } as const
+    throw error
+  })
+
+  return transaction(async client => {
+    await lockConnection(client, user, verified.grant, 'share')
+    const current = await issueSelection(client, user, repositoryId, issue)
+    if (!current || current.installation_id !== local.installation_id || current.generation !== local.generation) throw unavailable()
+    const activityScope = sha(JSON.stringify([verified.grant.grant_id, current.generation, repositoryId, issue]))
+    if ('status' in result) throw new VerifiedTimelineUnavailable(result.status, activityScope)
+    const { source } = result
+    return {
+      entries: parseIssueTimeline(source.data, source.issueUrl, page),
+      nextPage: source.more && page < issueActivityPageLimit ? page + 1 : null,
+      limited: source.more && page === issueActivityPageLimit,
+      fetchedAt: new Date().toISOString(),
+      activityScope,
+    }
+  })
 }
 
 async function selected(user: string, client: Pick<PoolClient, 'query'>) {

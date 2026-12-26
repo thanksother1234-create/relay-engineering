@@ -2,6 +2,8 @@ import { pool } from '../server/db.js'
 import { authorizeUrl } from '../server/github.js'
 import { changeProduct, classify, disconnect, finishGrant, issueActivity, repositoryOptions, selectRepositories, syncWorkspace, workspace } from '../server/workspace.js'
 import { errorResponse, HttpError, json, nonce, origin, principal, readBounded, readCookie, sha } from '../server/security.js'
+import { VerifiedTimelineUnavailable } from '../server/issue-activity.js'
+import { verifiedTimelineUnavailable } from '../src/issue-activity-types.js'
 
 export const config = { maxDuration: 60 }
 export default {
@@ -39,7 +41,15 @@ export default {
           return response
         }
         case 'repositories': return json(await repositoryOptions(identity.user))
-        case 'issue-activity': return json(await issueActivity(identity.user, body.repositoryId, body.issue, body.page))
+        case 'issue-activity': {
+          try { return json(await issueActivity(identity.user, body.repositoryId, body.issue, body.page)) }
+          catch (error) {
+            if (error instanceof VerifiedTimelineUnavailable) {
+              return json({ error: error.message, code: verifiedTimelineUnavailable, activityScope: error.activityScope }, error.status)
+            }
+            throw error
+          }
+        }
         case 'select': {
           const signal = AbortSignal.timeout(42_000)
           await selectRepositories(identity.user, body.repositoryIds, signal)
