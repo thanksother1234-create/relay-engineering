@@ -29,3 +29,5 @@ A separate live read of the public Relay repository found three closed issues in
 The public product page offers the interactive demo at /demo. Northstar fixtures are loaded only on demo routes. Signed-in users enter /workspace or an existing workspace route. The repository filter and health panel share the authorized GitHub snapshot. An unavailable connection displays a setup or retry state.
 
 Verification covers a signed-in backlog, repository filtering and health from a GitHub-backed test snapshot, expired authorization, and signed-out routes. Browser coverage includes the product and demo at all six supported widths.
+
+The header filter review uses fictional browser data and disposable signed-in fixtures. It covers keeping an assigned teammate filter active when a product change clears an incompatible repository. Live signed-in smoke verification is part of the release handoff.

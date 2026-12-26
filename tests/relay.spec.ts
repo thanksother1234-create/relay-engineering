@@ -1,5 +1,41 @@
 import { expect, test } from '@playwright/test'
 
+for (const width of [320, 1440]) {
+  test(`teammate filters and ownership evidence at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 })
+    await page.goto('/demo/backlog?product=customer-experience&repo=platform-api')
+    const filter = page.getByRole('combobox', { name: 'Assigned teammate' })
+    await filter.focus()
+    await expect(filter).toBeFocused()
+    await filter.selectOption('demo-guide')
+    await expect(page).toHaveURL(/product=customer-experience.*repo=platform-api.*teammate=demo-guide/)
+    const row = page.getByRole('row').filter({ hasText: 'PLAT-142' })
+    await expect(row.getByRole('cell', { name: /Maya Chen/ })).toBeVisible()
+    await expect(row.getByText('Lumen', { exact: true })).toBeVisible()
+    await row.getByRole('button').click()
+    const drawer = page.getByRole('dialog')
+    await expect(drawer.getByText('GitHub label · agent-owner:demo-guide', { exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(drawer).toHaveCount(0)
+    const header = page.getByRole('banner')
+    const repository = header.getByRole('combobox', { name: 'Repository', exact: true })
+    await repository.selectOption('client-portal')
+    await expect(row).toHaveCount(0)
+    await header.getByRole('combobox', { name: 'Product', exact: true }).selectOption('risk-platform')
+    await expect(repository).toHaveValue('')
+    await expect(filter).toHaveValue('demo-guide')
+    await expect(row.getByRole('cell', { name: /Maya Chen/ })).toBeVisible()
+    await page.goto('/demo/board?teammate=conflict')
+    await expect(page.getByRole('button', { name: /INFRA-64.*Conflicting teammate labels/ }).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: /PLAT-142/ })).toHaveCount(0)
+    await page.goto('/demo/agents')
+    await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Source activity timeline' })).toBeVisible()
+    await expect(page.getByText('Switchboard', { exact: true })).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}
+
 for (const width of [320, 390, 768, 1024, 1440, 1920]) {
   test(`dashboard, issue table and board fit ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
