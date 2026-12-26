@@ -1,6 +1,6 @@
 import { pool } from '../server/db.js'
 import { authorizeUrl } from '../server/github.js'
-import { changeProduct, classify, disconnect, finishGrant, repositoryOptions, selectRepositories, syncWorkspace, workspace } from '../server/workspace.js'
+import { changeProduct, classify, disconnect, finishGrant, issueActivity, repositoryOptions, selectRepositories, syncWorkspace, workspace } from '../server/workspace.js'
 import { errorResponse, HttpError, json, nonce, origin, principal, readBounded, readCookie, sha } from '../server/security.js'
 
 export const config = { maxDuration: 60 }
@@ -39,6 +39,7 @@ export default {
           return response
         }
         case 'repositories': return json(await repositoryOptions(identity.user))
+        case 'issue-activity': return json(await issueActivity(identity.user, body.repositoryId, body.issue, body.page))
         case 'select': {
           const signal = AbortSignal.timeout(42_000)
           await selectRepositories(identity.user, body.repositoryIds, signal)

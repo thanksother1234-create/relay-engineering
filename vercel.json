@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "git": { "deploymentEnabled": { "review/wayline-relay-pilot": false, "review/product-repository-groups": false, "review/header-product-filter": false, "review/named-teammates": false, "review/qa-workflow-visibility": false } },
+  "git": { "deploymentEnabled": { "review/wayline-relay-pilot": false, "review/product-repository-groups": false, "review/header-product-filter": false, "review/named-teammates": false, "review/qa-workflow-visibility": false, "review/issue-detail-workspace": false } },
   "rewrites": [
     { "source": "/:view(product|products|workspace|repositories|backlog|board|pulls|agents|quality|analytics|activity|integrations|settings)", "destination": "/index.html" },
     { "source": "/demo/:path*", "destination": "/index.html" }

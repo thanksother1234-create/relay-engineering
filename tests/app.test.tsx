@@ -96,3 +96,45 @@ it('keeps authorized repositories and empty product groups available in the sign
   expect(within(repo).getAllByRole('option')).toHaveLength(11)
   expect(screen.queryByText('Northstar Engineering')).not.toBeInTheDocument()
 })
+
+it('opens signed-in issue activity through the workspace link and hides loaded comments after access is revoked', async () => {
+  await import('../src/issue-activity')
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.setAttribute('open', '') } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute('open') } },
+  })
+  const item = {
+    id: '#17', title: 'Review authorized work', repo: repository.name, kind: 'issue',
+    stage: 'Backlog', priority: 'Medium', author: 'maintainer', owner: 'maintainer', labels: ['agent-owner:dot'],
+    check: 'Unavailable', created: asOf, updated: asOf, description: '## Requirements',
+    url: 'https://github.com/reference-team/relay/issues/17', evidence: [],
+  }
+  let failure: number | null = null
+  request.mockImplementation(async body => {
+    if (!body) return {
+      snapshot: { repositories: [{ ...repository, id: 25 }], items: [item], activity: [], warnings: [], asOf },
+      overrides: {}, needsSync: false,
+    }
+    if (failure) throw new WorkspaceRequestError(failure, 'GitHub unavailable')
+    return {
+      fetchedAt: asOf, limited: false, nextPage: 2,
+      entries: [{ id: 'comment:1', kind: 'comment', author: 'reviewer', at: asOf, text: '**Verified evidence**\n\n![Attachment](https://example.invalid/a.png) [Unsafe](javascript:alert%281%29)', url: item.url + '#issuecomment-1' }],
+    }
+  })
+  renderWorkspace('/backlog?' + new URLSearchParams({ repo: repository.name, issue: `${repository.name}:issue:#17` }))
+  const activity = await screen.findByRole('region', { name: 'Issue conversation and timeline' })
+  expect(await within(activity).findByText('Verified evidence', { selector: 'strong' })).toBeVisible()
+  expect(within(activity).getByRole('link', { name: 'View comment on GitHub' })).toHaveAttribute('href', item.url + '#issuecomment-1')
+  expect(within(activity).queryByRole('img')).not.toBeInTheDocument()
+  expect(within(activity).queryByRole('link', { name: 'Unsafe' })).not.toBeInTheDocument()
+  expect(request).toHaveBeenCalledWith({ action: 'issue-activity', repositoryId: 25, issue: 17, page: 1 }, expect.any(AbortSignal))
+
+  failure = 502
+  fireEvent.click(within(activity).getByRole('button', { name: 'Load more activity' }))
+  expect(await within(activity).findByText(/Showing previously loaded activity/)).toBeVisible()
+  expect(within(activity).getByText('Verified evidence')).toBeVisible()
+  failure = 404
+  fireEvent.click(within(activity).getByRole('button', { name: 'Retry loading more' }))
+  expect(await within(activity).findByText(/Issue activity is no longer available/)).toBeVisible()
+  expect(within(activity).queryByText('Verified evidence')).not.toBeInTheDocument()
+})

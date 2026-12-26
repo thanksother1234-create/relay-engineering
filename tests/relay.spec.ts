@@ -1,6 +1,43 @@
 import { expect, test } from '@playwright/test'
 
 for (const width of [320, 1440]) {
+  test(`issue conversation, deep links, and pagination at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 })
+    const issueRequests: string[] = []
+    page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) issueRequests.push(request.url()) })
+    await page.goto('/demo/board?product=customer-experience&repo=platform-api')
+    const opener = page.getByRole('button', { name: /PLAT-142/ }).first()
+    await opener.focus()
+    await opener.press('Enter')
+    const dialog = page.getByRole('dialog')
+    const activity = dialog.getByRole('region', { name: 'Issue conversation and timeline' })
+    await expect(activity.getByText('Fictional issue activity')).toBeVisible()
+    const events = activity.getByRole('listitem')
+    await expect(events).toHaveCount(2)
+    await expect(events.nth(0)).toContainText('Event')
+    await expect(events.nth(0)).toContainText('Maya Chen')
+    await expect(events.nth(1)).toContainText('Comment')
+    await expect(events.nth(1).locator('strong').last()).toHaveText('staging retry')
+    await activity.getByRole('button', { name: 'Load more activity' }).click()
+    await expect(events).toHaveCount(3)
+    await expect(events.nth(2)).toContainText('replay preserved the settlement ID')
+    await expect(activity.getByRole('button', { name: 'Load more activity' })).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeInViewport()
+    expect(await dialog.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(width)
+    const deepLink = new URL(page.url())
+    expect(deepLink.searchParams.get('issue')).toBe('platform-api:issue:PLAT-142')
+    expect(deepLink.searchParams.get('product')).toBe('customer-experience')
+    expect(deepLink.searchParams.get('repo')).toBe('platform-api')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(opener).toBeFocused()
+    await page.goto(deepLink.pathname + deepLink.search)
+    await expect(dialog.getByRole('heading', { name: /settlement retry/i })).toBeVisible()
+    expect(issueRequests).toEqual([])
+  })
+}
+
+for (const width of [320, 1440]) {
   test(`teammate filters and ownership evidence at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 })
     await page.goto('/demo/backlog?product=customer-experience&repo=platform-api')
