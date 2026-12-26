@@ -2,7 +2,7 @@ export const stages = ['Backlog', 'In progress', 'In review', 'Changes requested
 export type Stage = typeof stages[number]
 export type Priority = 'Critical' | 'High' | 'Medium' | 'Low' | 'Unspecified'
 export type Check = 'Passed' | 'Failed' | 'Running' | 'Unavailable'
-export interface Evidence { title: string; at: string; detail: string; url?: string }
+export interface Evidence { title: string; at: string; detail: string; url?: string; repo?: string }
 export interface Work {
   id: string; title: string; repo: string; kind: 'issue' | 'pull'; stage: Stage
   priority: Priority; author: string; owner: string; labels: string[]; check: Check
@@ -10,8 +10,9 @@ export interface Work {
   linked?: string; url?: string; description: string; evidence: Evidence[]
   attribution?: string; handoff?: string; approved?: boolean; reviewGap?: string
 }
-export interface Repository { name: string; description: string; language: string }
+export interface Repository { id?: number; name: string; description: string; language: string; synchronizedAt?: string | null; warnings?: string[] }
 export interface Snapshot { items: Work[]; repositories: Repository[]; activity: Evidence[]; asOf: string; warnings: string[] }
+export interface SyncProgress { total: number; ready: number; failed: number; active?: string; nextAttemptAt?: string }
 export const day = 86_400_000
 export const elapsed = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / day
 export const terminal = (stage: Stage) => stage === 'Merged' || stage === 'Deployed'

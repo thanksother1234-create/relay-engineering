@@ -1,6 +1,6 @@
 import { pool } from '../server/db.js'
 import { authorizeUrl } from '../server/github.js'
-import { classify, disconnect, finishGrant, repositoryOptions, selectRepositories, syncWorkspace, workspace } from '../server/workspace.js'
+import { changeProduct, classify, disconnect, finishGrant, repositoryOptions, selectRepositories, syncWorkspace, workspace } from '../server/workspace.js'
 import { errorResponse, HttpError, json, nonce, origin, principal, readBounded, readCookie, sha } from '../server/security.js'
 
 export const config = { maxDuration: 60 }
@@ -39,7 +39,16 @@ export default {
           return response
         }
         case 'repositories': return json(await repositoryOptions(identity.user))
-        case 'select': await selectRepositories(identity.user, body.repositoryIds); return json(await syncWorkspace(identity.user, true))
+        case 'select': {
+          const signal = AbortSignal.timeout(42_000)
+          await selectRepositories(identity.user, body.repositoryIds, signal)
+          try { return json({ ok: true, ...await syncWorkspace(identity.user, true, signal) }) }
+          catch { return json({ ok: true, synced: false, syncDeferred: true }) }
+        }
+        case 'create-product':
+        case 'update-product':
+        case 'archive-product':
+        case 'restore-product': return json(await changeProduct(identity.user, body))
         case 'sync': return json(await syncWorkspace(identity.user, false))
         case 'poll': return json(await syncWorkspace(identity.user, true))
         case 'classify': await classify(identity.user, body.key, body.note); return json({ ok: true })

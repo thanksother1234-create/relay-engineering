@@ -1,9 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "git": { "deploymentEnabled": { "review/wayline-relay-pilot": false, "review/relay-codex-plugin": false } },
+  "git": { "deploymentEnabled": { "review/wayline-relay-pilot": false, "review/product-repository-groups": false, "review/header-product-filter": false, "review/named-teammates": false, "review/relay-codex-plugin": false } },
   "rewrites": [
-    { "source": "/:view(product|workspace|repositories|backlog|board|pulls|agents|quality|analytics|activity|integrations|settings)", "destination": "/index.html" },
+    { "source": "/:view(product|products|workspace|repositories|backlog|board|pulls|agents|quality|analytics|activity|integrations|settings)", "destination": "/index.html" },
     { "source": "/demo/:path*", "destination": "/index.html" }
   ],
   "headers": [{ "source": "/(.*)", "headers": [

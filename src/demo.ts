@@ -1,4 +1,5 @@
 import { day, type Check, type Priority, type Snapshot, type Stage, type Work } from './domain'
+import type { Product } from './product-scope'
 
 const asOf = '2026-12-25T14:00:00Z'
 const ago = (days: number) => new Date(Date.parse(asOf) - days * day).toISOString()
@@ -7,6 +8,11 @@ const repositories = [
   { name: 'client-portal', description: 'Customer self-service and account management', language: 'TypeScript' },
   { name: 'risk-engine', description: 'Risk decisions and policy evaluation', language: 'Python' },
   { name: 'infra-core', description: 'Infrastructure and release automation', language: 'Terraform' },
+].map((repo, index) => ({ ...repo, id: index + 1, synchronizedAt: asOf }))
+
+export const demoProducts: Product[] = [
+  { id: 'customer-experience', name: 'Customer Experience', description: 'Account access and self-service delivery.', color: 'indigo', archived: false, repositoryIds: [1, 2] },
+  { id: 'risk-platform', name: 'Risk Platform', description: 'Risk policy and transaction controls.', color: 'teal', archived: false, repositoryIds: [1, 3] },
 ]
 const people = ['Maya Chen', 'Jordan Ellis', 'Samira Patel', 'Alex Rivera', 'Noah Brooks']
 const seeded: [string, string, Stage, Priority, number, Check, string?][] = [
@@ -39,7 +45,8 @@ const items: Work[] = seeded.flatMap(([id, title, stage, priority, index, check,
   const description = id === 'PLAT-142'
     ? 'Intermittent retries are blocking settlement verification.\n\n## Verification\n\n- [ ] Reproduce the retry against the **staging** service.\n- [ ] Confirm that replaying the request preserves the `settlement_id`.\n\nRecord the outcome before closing the issue.'
     : `${title}. Coordinate verification with the ${repo} maintainers and record the outcome before closing this work item.`
-  const issue: Work = { id, title, repo, kind: 'issue', stage, priority, owner, author: owner, check, labels: [labels[index]], created, updated, linked: linked ? `#${318 - i}` : undefined, description, evidence, attribution: agent && `Explicit demo agent assignment · ${agent}`, handoff: agent && (stage === 'Blocked' ? 'Escalated to infrastructure owner' : 'Maintainer review checkpoint'), approved: agent ? stage === 'Merged' : undefined }
+  const teammateLabels: Record<string, string[]> = { 'PLAT-142': ['agent-owner:demo-guide'], 'RISK-87': ['agent-owner:demo-review'], 'INFRA-64': ['agent-owner:demo-guide', 'agent-owner:demo-review'] };
+  const issue: Work = { id, title, repo, kind: 'issue', stage, priority, owner, author: owner, check, labels: [labels[index], ...(teammateLabels[id] ?? [])], created, updated, linked: linked ? `#${318 - i}` : undefined, description, evidence, attribution: agent && `Explicit demo agent assignment · ${agent}`, handoff: agent && (stage === 'Blocked' ? 'Escalated to infrastructure owner' : 'Maintainer review checkpoint'), approved: agent ? stage === 'Merged' : undefined }
   if (!linked) return [issue]
   const isMerged = stage === 'Merged' || stage === 'Deployed'
   return [issue, { ...issue, id: `#${318 - i}`, kind: 'pull', linked: id, author: agent ? `${agent} [bot]` : owner, merged: isMerged ? updated : undefined, reviewed: check === 'Passed' ? ago(2.5) : undefined, started: ago(4), evidence: [...evidence, { title: `CI · ${check}`, at: updated, detail: 'Synthetic check-suite observation.' }, ...(check === 'Passed' ? [{ title: 'Human review recorded', at: ago(2.5), detail: stage === 'Changes requested' ? 'Reviewer requested changes.' : 'Maintainer reviewed the changes.' }] : []), ...(stage === 'Deployed' ? [{ title: 'Production deployment succeeded', at: updated, detail: 'Synthetic deployment status for the merged revision.' }] : [])] }]
@@ -52,5 +59,5 @@ shipped.forEach((title, index) => {
 })
 export const demo: Snapshot = {
   items, repositories, asOf, warnings: [],
-  activity: items.flatMap(item => item.evidence.map(entry => ({ ...entry, detail: `${item.id} · ${item.repo} · ${entry.detail}` }))).sort((a, b) => b.at.localeCompare(a.at)),
+  activity: items.flatMap(item => item.evidence.map(entry => ({ ...entry, repo: item.repo, detail: `${item.id} · ${item.repo} · ${entry.detail}` }))).sort((a, b) => b.at.localeCompare(a.at)),
 }

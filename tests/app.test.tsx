@@ -77,3 +77,22 @@ it('waits for the session before rendering the signed-in entry route', () => {
   expect(screen.queryByRole('heading', { name: 'Delivery board' })).not.toBeInTheDocument()
   expect(request).not.toHaveBeenCalled()
 })
+
+it('keeps authorized repositories and empty product groups available in the signed-in header', async () => {
+  const repositories = Array.from({ length: 10 }, (_, index) => ({ ...repository, id: index + 1, name: `reference-team/project-${index}` }))
+  request.mockResolvedValue({
+    snapshot: { repositories, items: [], activity: [], warnings: [], asOf },
+    products: [{ id: 'empty', name: 'Empty product', archived: false, repositoryIds: [] }],
+    overrides: {}, needsSync: false,
+  })
+  renderWorkspace('/workspace?product=empty&repo=reference-team%2Fproject-1')
+  expect(await screen.findByRole('heading', { name: 'No repositories in this view' })).toBeVisible()
+  const header = within(screen.getByRole('banner'))
+  const product = header.getByRole('combobox', { name: 'Product' })
+  const repo = header.getByRole('combobox', { name: 'Repository' })
+  expect(product).toHaveValue('empty')
+  expect(repo).toHaveValue('')
+  fireEvent.change(product, { target: { value: '' } })
+  expect(within(repo).getAllByRole('option')).toHaveLength(11)
+  expect(screen.queryByText('Northstar Engineering')).not.toBeInTheDocument()
+})

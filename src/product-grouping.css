@@ -1,0 +1,69 @@
+.workspace-card {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--wl-radius);
+  margin-bottom: var(--wl-3);
+}
+
+.workspace-card .workspace { border: 0; margin: 0 }
+.workspace-scopes { display: grid; gap: var(--wl-1); padding: 0 var(--wl-2) var(--wl-2) }
+.scope-field { display: grid; gap: var(--wl-1); min-width: 0; color: var(--muted); font-size: var(--wl-small); font-weight: 650 }
+.scope-field :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--wl-control, var(--line));
+  border-radius: var(--wl-radius);
+  background: var(--panel);
+  color: var(--ink);
+  padding: var(--wl-2);
+}
+
+.scope-field textarea { resize: vertical }
+.scope-field :is(input, select, textarea):focus-visible { outline: var(--wl-ring); outline-offset: 3px }
+.manage-products { color: var(--accent); font-size: var(--wl-small); text-decoration: underline; text-underline-offset: 3px; width: fit-content; padding: 4px 0 }
+.is-collapsed .sidebar .workspace-scopes { display: none }
+.breadcrumb strong { max-width: min(40vw, 42ch); overflow: hidden; text-overflow: ellipsis }
+.topbar .top-left, .topbar .breadcrumb, .topbar .breadcrumb strong { min-width: 0 }
+.topbar .header-scopes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wl-2); flex: 0 1 25rem; min-width: 0; padding-block: var(--wl-2) }
+.header-scopes .scope-field { font-size: 0.6875rem }
+.header-scopes .top-select { min-width: 0; max-width: none }
+.header-scopes .top-select select { width: 100%; padding-block: 0; text-overflow: ellipsis }
+.header-scopes .top-select:focus-within { outline: var(--wl-ring); outline-offset: 2px }
+.header-scopes .top-select select:focus-visible { outline: 0 }
+.product-context { overflow-wrap: anywhere; font-weight: 650 }
+
+.product-management { display: grid; gap: var(--wl-4); min-width: 0 }
+.product-card, .product-editor { display: grid; gap: var(--wl-3); padding: var(--wl-4); overflow-wrap: anywhere }
+.product-editor { max-width: 44rem }
+.product-editor summary { cursor: pointer; color: var(--ink); font-weight: 650 }
+.product-editor[open] summary { margin-block-end: var(--wl-3) }
+.product-actions-row { flex-wrap: wrap; min-width: 0 }
+.content > .product-actions-row { margin-block-end: var(--wl-3) }
+.product-card .row { justify-content: start }
+.product-card .product-dot { background: var(--accent-soft); color: var(--accent) }
+.product-card .product-dot[data-color="teal"] { background: var(--green-bg); color: var(--green-ink) }
+.product-card .product-dot[data-color="amber"] { background: var(--orange-bg); color: var(--orange-ink) }
+.product-card .product-dot[data-color="rose"] { background: var(--red-bg); color: var(--red-ink) }
+.product-card .product-dot[data-color="slate"] { background: var(--gray-bg); color: var(--gray-ink) }
+
+.repository-picker { display: grid; min-width: 0; gap: var(--wl-2); padding: var(--wl-2); border: 1px solid var(--line); border-radius: var(--wl-radius) }
+.repository-picker legend { color: var(--ink); font-size: var(--wl-small); font-weight: 650; padding-inline: var(--wl-1) }
+.repository-picker .picker-actions { flex-wrap: wrap }
+.picker-options { display: grid; gap: var(--wl-1); min-width: 0 }
+.picker-options .repo-option { min-height: var(--wl-target); overflow-wrap: anywhere }
+.picker-options .repo-option span { min-width: 0 }
+.notice.scoped-warnings { display: block; overflow-wrap: anywhere }
+.scoped-warnings summary { cursor: pointer }
+.scoped-warnings ul { padding: var(--wl-2) 0 0 var(--wl-4); list-style-type: disc }
+
+@media (max-width: 900px) {
+  .workspace-scopes .manage-products { display: inline-flex; align-items: center; min-height: var(--wl-target) }
+}
+
+@media (max-width: 650px) {
+  .main-shell > .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto }
+  .topbar .header-scopes { grid-column: 1 / -1; padding-block: 0 var(--wl-1) }
+  .topbar .header-scopes .top-select select { min-height: var(--wl-target) }
+  .main-shell .content :focus-visible { scroll-margin-block-start: 8rem }
+  .product-card .button, .product-editor .button, .repository-picker :is(input:not([type="checkbox"]), button) { min-height: var(--wl-target) }
+}
