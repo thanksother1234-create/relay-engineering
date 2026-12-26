@@ -4,7 +4,7 @@
 
 - The private workspace starts with no product assignments. A connected user can create, edit, archive and restore a product with a stable ID, a name, and optional description and color.
 - A product can contain multiple currently selected and authorized repositories. A repository can belong to multiple products. All products includes each repository once. Unassigned includes repositories with no active product membership.
-- The sidebar workspace card contains the product switcher and management link on desktop and in the mobile navigation drawer. The repository filter shows only the selected product's repositories. Both scopes are URL state and changing product clears an incompatible repository.
+- Product and Repository filters sit together in the header on desktop and mobile. The sidebar workspace card keeps the management link. Both scopes are URL state, and changing product clears an incompatible repository.
 - Overview, backlog, delivery board, PRs, repository health, activity and deployments, quality, agent activity, analytics, and global search use the same scoped snapshot. Work and evidence are shown only where the underlying repository has returned a snapshot. Pending and failed syncs retain their own state.
 - Integrations supports search, Select all eligible, and a default maximum of 25 repositories per workspace. `RELAY_REPOSITORY_LIMIT` can set a cap from 1 to 25. A lowered cap preserves existing authorized selections until the user removes them. Repo selection and product grouping are local Relay changes.
 - GitHub access is reverified for the Clerk user before reading the workspace or changing its products. A product membership uses the stable GitHub repository ID within that user's workspace. Revoked access is excluded from all returned records, membership and counts. Deselecting a repository, changing its verified installation, switching GitHub accounts, or disconnecting removes affected memberships through the existing repository relationship. Product definitions stay with the Clerk user on disconnect.
@@ -13,10 +13,9 @@
 
 - [Desktop product overview](product-screenshots/desktop-overview.jpg)
 - [Desktop product management, dark theme](product-screenshots/desktop-products-dark.jpg)
-- [Mobile workspace switcher, dark theme](product-screenshots/mobile-switcher-dark.jpg)
 - [Mobile product editor](product-screenshots/mobile-editor.jpg)
 
-Screenshots show fictional demo data. The browser review covers both themes, 320px through desktop, keyboard focus, the product editor and mobile navigation. The test suite applies the migration to a disposable PGlite database. A live GitHub and Clerk rehearsal remains pending release approval.
+These screenshots record the initial product rollout using fictional demo data. Browser coverage includes the header filters, both themes, keyboard focus, the product editor and mobile navigation. The test suite applies the migration to a disposable PGlite database.
 
 ## Sync limits
 
