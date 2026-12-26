@@ -4,11 +4,13 @@ import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type 
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { attention, elapsed, measures, stages, terminal, throughput, type AttributionHistory, type Evidence, type Snapshot, type SyncProgress, type Work } from './domain'
 import { Account, ConnectedWorkspace, useIdentity, WorkspaceRequestError } from './identity'
+import type { IssueActivityLoader, IssueActivityPage } from './issue-activity-types'
 import { repositoriesInProduct, scopedSnapshot, unassignedScope, type Product, type ProductCommand } from './product-scope'
 import { ProductManagement } from './products'
 import { AssignedTeammate, resolveTeammate, TeammateFilter, TeammateRegistry, TeamRoster, useTeammates } from './teammates'
 
 const MarkdownRenderer = lazy(() => import('./markdown').then(module => ({ default: module.MarkdownContent })))
+const IssueActivity = lazy(() => import('./issue-activity').then(module => ({ default: module.IssueActivity })))
 
 function MarkdownContent(props: ComponentProps<typeof MarkdownRenderer>) {
   return <Suspense fallback={<p className="muted" role="status">Loading description…</p>}>
@@ -62,23 +64,27 @@ function Timeline({ entries }: { entries: Evidence[] }) {
   return entries.length ? <ol className="timeline">{entries.map((entry, index) => <li key={`${entry.title}-${index}`}><span className="event-icon"><CircleDot size={16} /></span><div><strong>{entry.title}</strong><p>{entry.detail}</p>{entry.url && <a href={entry.url} target="_blank" rel="noreferrer">View on GitHub <ExternalLink size={12} /></a>}</div><time dateTime={entry.at}>{timestamp(entry.at)}</time></li>)}</ol> : <Empty title="No activity available" detail="New source observations will appear here." />
 }
 
-function WorkDetails({ work, items, open, close, asOf, override, setOverride }: { work: Work; items: Work[]; open: (work: Work) => void; close: () => void; asOf: string; override?: AttributionHistory[string]; setOverride: (work: Work, evidence: string) => Promise<void> }) {
-  const related = items.find(item => (item.id === work.linked || item.linked === work.id) && item.repo === work.repo && item.kind !== work.kind)
+function WorkDetails({ work, items, open, close, asOf, override, setOverride, activity }: { work: Work; items: Work[]; open: (work: Work) => void; close: () => void; asOf: string; override?: AttributionHistory[string]; setOverride: (work: Work, evidence: string) => Promise<void>; activity?: ReactNode }) {
+  const related = items.filter(item => (item.id === work.linked || item.linked === work.id) && item.repo === work.repo && item.kind !== work.kind)
+  const latestPull = related.filter(item => item.kind === 'pull').sort((a, b) => b.updated.localeCompare(a.updated))[0]
   const [note, setNote] = useState('')
   const [saveError, setSaveError] = useState(false)
   const [saving, setSaving] = useState(false)
   return <Modal title={`${work.id} · ${work.repo}`} close={close} drawer>
-    <div className="detail-content"><div className="row"><Badge>{work.stage}</Badge><Badge>{work.priority}</Badge></div><h1>{work.title}</h1>
+    <div className={work.kind === 'issue' ? 'detail-content issue-detail' : 'detail-content'}><div className="row"><Badge>{work.stage}</Badge><Badge>{work.priority}</Badge></div><h1>{work.title}</h1>
       <MarkdownContent text={work.description} repository={work.repo} source={work.url} />
       {work.url && <a className="button" href={work.url} target="_blank" rel="noreferrer"><Github size={16} /> View on GitHub <ExternalLink size={14} /></a>}
-      <dl className="detail-grid"><div><dt>GitHub assignee</dt><dd>{work.owner}</dd></div><div><dt>GitHub author</dt><dd>{work.author}</dd></div><div><dt>Assigned teammate</dt><dd><AssignedTeammate labels={work.labels} details /></dd></div><div><dt>Updated</dt><dd>{timestamp(work.updated)}</dd></div><div><dt>Latest CI evidence</dt><dd><Badge>{related?.kind === 'pull' ? related.check : work.check}</Badge></dd></div></dl>
-      <h3>Linked work</h3>{related ? <button className="linked button" onClick={() => open(related)}><GitPullRequest size={16} />{related.id} · {related.title}<ArrowRight size={15} /></button> : <p className="muted">No linked work in this snapshot.</p>}
+      <dl className="detail-grid"><div><dt>GitHub assignee</dt><dd>{work.owner}</dd></div><div><dt>GitHub author</dt><dd>{work.author}</dd></div><div><dt>Assigned teammate</dt><dd><AssignedTeammate labels={work.labels} details /></dd></div><div><dt>Updated</dt><dd>{timestamp(work.updated)}</dd></div><div><dt>Latest CI evidence</dt><dd><Badge>{latestPull?.check ?? work.check}</Badge></dd></div></dl>
+      {work.kind === 'issue' && <><h3>Labels</h3>{work.labels.length ? <ul className="issue-labels">{work.labels.map(label => <li key={label}><Badge>{label}</Badge></li>)}</ul> : <p className="muted">No GitHub labels.</p>}</>}
+      <h3>{work.kind === 'issue' ? 'Linked pull requests' : 'Linked work'}</h3>
+      {related.length ? related.map(item => <button key={workKey(item)} className="linked button" onClick={() => open(item)}><GitPullRequest size={16} />{item.id} · {item.title}<ArrowRight size={15} /></button>) : <p className="muted">No linked work in this snapshot.</p>}
+      {activity}
       <h3>Quality & governance</h3><p className="muted">{attention(work, asOf).join(' · ') || 'No attention rules triggered for this record.'}</p>
       <h3>AI attribution</h3><p className="muted">{override?.length ? `Manual categorization · ${override.at(-1)?.note}` : work.attribution || 'Unknown · no explicit attribution evidence'}</p>
       {work.handoff && <p>Handoff · {work.handoff}</p>}{work.approved !== undefined && <p>Human approval · {work.approved ? 'Recorded' : 'Awaiting evidence'}</p>}
       <form className="row" onSubmit={async event => { event.preventDefault(); if (!note.trim()) return; setSaving(true); setSaveError(false); try { await setOverride(work, note); setNote('') } catch { setSaveError(true) } finally { setSaving(false) } }}><input aria-label="Manual attribution evidence" placeholder="Add local attribution evidence" maxLength={160} value={note} onChange={event => setNote(event.target.value)} /><button className="button" disabled={!note.trim() || saving}>{saving ? 'Saving…' : 'Save evidence'}</button></form>
       {saveError && <p role="alert" className="muted">Evidence could not be saved. Try again.</p>}
-      <h3>Activity & audit</h3><Timeline entries={[...(override || []).map(event => ({ title: 'Local attribution recorded', at: event.at, detail: event.note })), ...work.evidence, ...(related?.kind === 'pull' ? related.evidence : [])]} />
+      <h3>Activity & audit</h3><Timeline entries={[...(override || []).map(event => ({ title: 'Local attribution recorded', at: event.at, detail: event.note })), ...work.evidence, ...related.filter(item => item.kind === 'pull').flatMap(item => item.evidence)]} />
     </div>
   </Modal>
 }
@@ -232,13 +238,13 @@ const tour = [
   ['Audit delivery risks', '/quality', 'Open a flagged issue or pull request to see which rules fired and why.'],
 ]
 
-interface DashboardProps { demoSnapshot?: Snapshot; demoProducts?: Product[] }
+interface DashboardProps { demoSnapshot?: Snapshot; demoProducts?: Product[]; demoIssueActivity?: (work: Work, page: number) => IssueActivityPage }
 export default function Dashboard(props: DashboardProps) {
   const { user } = useIdentity()
   return <TeammateRegistry user={user} demo={Boolean(props.demoSnapshot)} key={props.demoSnapshot ? 'demo' : user ?? ''}><WorkspaceDashboard {...props} /></TeammateRegistry>
 }
 
-function WorkspaceDashboard({ demoSnapshot, demoProducts }: DashboardProps) {
+function WorkspaceDashboard({ demoSnapshot, demoProducts, demoIssueActivity }: DashboardProps) {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -301,8 +307,18 @@ function WorkspaceDashboard({ demoSnapshot, demoProducts }: DashboardProps) {
   const view = isDemo ? location.pathname.slice('/demo'.length) || '/' : location.pathname === '/workspace' ? '/' : location.pathname
   const active = headings[view] && !(isDemo && view === '/integrations') ? view : ''
   const showData = snapshot && snapshot.repositories.some(repository => repository.synchronizedAt !== null)
-  const shownDetail = detail ? items.find(item => workKey(item) === workKey(detail)) : undefined
-  useEffect(() => { if (detail && !shownDetail) setDetail(null) }, [detail, shownDetail])
+  const requestedIssue = params.get('issue')
+  const linkedIssue = requestedIssue ? items.find(item => item.kind === 'issue' && workKey(item) === requestedIssue) : undefined
+  const selectedDetail = detail ? items.find(item => workKey(item) === workKey(detail)) : undefined
+  const shownDetail = linkedIssue ?? selectedDetail
+  useEffect(() => { if (detail && !selectedDetail) setDetail(null) }, [detail, selectedDetail])
+  const issueRepositoryId = linkedIssue ? repos.find(repository => repository.name === linkedIssue.repo)?.id : undefined
+  const issueNumber = linkedIssue && /^#[1-9]\d*$/.test(linkedIssue.id) ? Number(linkedIssue.id.slice(1)) : undefined
+  let loadActivity: IssueActivityLoader | undefined
+  if (linkedIssue && isDemo && demoIssueActivity) loadActivity = async page => demoIssueActivity(linkedIssue, page)
+  if (!isDemo && issueRepositoryId && issueNumber && Number.isSafeInteger(issueNumber)) {
+    loadActivity = (page, signal) => identity.request<IssueActivityPage>({ action: 'issue-activity', repositoryId: issueRepositoryId, issue: issueNumber, page }, signal)
+  }
   const [title, subtitle] = headings[active] || ['Page unavailable', 'Use the navigation to return to your engineering workspace.']
   const attentionItems = snapshot ? items.filter(work => attention(work, snapshot.asOf).length > 0) : []
   const persistent = () => new URLSearchParams([...params].filter(([key]) => key === 'repo' || key === 'days' || key === 'product'))
@@ -327,15 +343,34 @@ function WorkspaceDashboard({ demoSnapshot, demoProducts }: DashboardProps) {
   }, { replace: true })
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('relay-theme', theme) }, [theme])
   useEffect(() => { localStorage.setItem('relay-sidebar', collapsed ? '1' : '0') }, [collapsed])
+  const setIssue = (work?: Work) => setParams(previous => {
+    const next = new URLSearchParams(previous)
+    if (work) next.set('issue', workKey(work))
+    else next.delete('issue')
+    return next
+  }, { replace: true })
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setDetail(null); setDialog('search') }
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return
+      event.preventDefault()
+      if (requestedIssue) setParams(previous => {
+        const next = new URLSearchParams(previous)
+        next.delete('issue')
+        return next
+      }, { replace: true })
+      setDetail(null)
+      setDialog('search')
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [])
+  }, [requestedIssue, setParams])
   const toggleTheme = () => setTheme(theme === 'light' ? 'dark' : 'light')
-  const openWork = (work: Work) => { setDialog(null); setDetail(work) }
+  const closeWork = () => { if (requestedIssue) setIssue(); setDetail(null) }
+  const openWork = (work: Work) => {
+    setDialog(null)
+    if (work.kind === 'issue') { setDetail(null); setIssue(work) }
+    else { if (requestedIssue) setIssue(); setDetail(work) }
+  }
   const sidebar = (onNavigate: () => void) => <>
     <div className="brand"><img src="/relay.svg" alt="" width="32" height="32" /><span>Relay<small>Engineering Operations</small></span></div>
     <div className="workspace-card">
@@ -426,7 +461,9 @@ function WorkspaceDashboard({ demoSnapshot, demoProducts }: DashboardProps) {
         {!active && <button className="button" onClick={() => link('/')}><ArrowLeft size={16} /> Return to overview</button>}
       </main>
     </div>
-    {shownDetail && snapshot && <WorkDetails key={workKey(shownDetail)} work={shownDetail} items={items} open={openWork} close={() => setDetail(null)} asOf={snapshot.asOf} override={overrides[workKey(shownDetail)]} setOverride={saveOverride} />}
+    {requestedIssue && !linkedIssue && workspaceSnapshot && <Modal title="Issue unavailable" close={closeWork} drawer><p className="detail-content">This issue is outside the current scope or unavailable in the latest workspace snapshot.</p></Modal>}
+    {shownDetail && snapshot && <WorkDetails key={workKey(shownDetail)} work={shownDetail} items={items} open={openWork} close={closeWork} asOf={snapshot.asOf} override={overrides[workKey(shownDetail)]} setOverride={saveOverride}
+      activity={linkedIssue && <Suspense fallback={<p className="muted" role="status">Loading issue activity…</p>}><IssueActivity repository={linkedIssue.repo} repositoryId={issueRepositoryId} issueKey={workKey(linkedIssue)} user={isDemo ? null : identity.user} demo={isDemo} load={loadActivity} /></Suspense>} />}
     {dialog === 'search' && <Modal title="Search workspace" close={() => setDialog(null)}><div className="search-dialog"><label className="search-field"><Search size={17} /><input data-dialog-autofocus aria-label="Search workspace" placeholder="Search issues and pull requests" value={search} onChange={event => setSearch(event.target.value)} /></label>{search.trim() ? <div className="search-results">{items.filter(work => `${work.id} ${work.title} ${work.repo}`.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 8).map(work => <button className="attention-row" key={workKey(work)} onClick={() => openWork(work)}><GitPullRequest size={15} /><span><strong>{work.title}</strong><small>{work.id} · {work.repo}</small></span><ChevronRight size={15} /></button>)}{!items.some(work => `${work.id} ${work.title} ${work.repo}`.toLowerCase().includes(search.trim().toLowerCase())) && <Empty title="No work matches your search" detail="Try a different key, title or repository." />}</div> : <p className="muted">Search by issue key, title or repository.</p>}</div></Modal>}
     {dialog === 'notifications' && <Modal title="Notifications" close={() => setDialog(null)}>{attentionItems.length ? attentionItems.slice(0, 6).map(work => <button className="attention-row" key={workKey(work)} onClick={() => openWork(work)}><Bell size={16} /><span><strong>{work.title}</strong><small>{attention(work, snapshot?.asOf || '')[0]}</small></span></button>) : <Empty title="All caught up" detail="New attention items will appear here." />}</Modal>}
     {dialog === 'tour' && <Modal title="Guided demo tour" close={() => setDialog(null)}><div className="tour-content"><span className="metric-icon purple"><Zap size={19} /></span><p className="muted">Step {tourIndex + 1} of {tour.length}</p><h3>{tour[tourIndex][0]}</h3><p>{tour[tourIndex][2]}</p><div className="row"><button className="button" onClick={() => { link(tour[tourIndex][1]); setDialog(null) }}>Open view <ArrowUpRight size={15} /></button><span className="spacer" /><button className="button primary" onClick={() => tourIndex === tour.length - 1 ? setDialog(null) : setTourIndex(tourIndex + 1)}>{tourIndex === tour.length - 1 ? 'Finish' : 'Next'}{tourIndex === tour.length - 1 ? <Check size={16} /> : <ArrowRight size={16} />}</button></div></div></Modal>}

@@ -96,3 +96,89 @@ it('keeps authorized repositories and empty product groups available in the sign
   expect(within(repo).getAllByRole('option')).toHaveLength(11)
   expect(screen.queryByText('Northstar Engineering')).not.toBeInTheDocument()
 })
+
+function prepareIssueDialog() {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.setAttribute('open', '') } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute('open') } },
+  })
+}
+
+it('shows cached activity only under verified scope and hides it when access cannot be established', async () => {
+  await import('../src/issue-activity')
+  prepareIssueDialog()
+  const item = {
+    id: '#17', title: 'Review authorized work', repo: repository.name, kind: 'issue',
+    stage: 'Backlog', priority: 'Medium', author: 'maintainer', owner: 'maintainer', labels: ['agent-owner:dot'],
+    check: 'Unavailable', created: asOf, updated: asOf, description: '## Requirements',
+    url: 'https://github.com/reference-team/relay/issues/17', evidence: [],
+  }
+  const scope = 'a'.repeat(43)
+  let failure: Error | null = null
+  request.mockImplementation(async body => {
+    if (!body) return {
+      snapshot: { repositories: [{ ...repository, id: 25 }], items: [item], activity: [], warnings: [], asOf },
+      overrides: {}, needsSync: false,
+    }
+    if (failure) throw failure
+    return {
+      fetchedAt: asOf, limited: false, nextPage: 2, activityScope: scope,
+      entries: [{ id: 'comment:1', kind: 'comment', author: 'reviewer', at: asOf, text: '**Verified evidence**\n\n![Attachment](https://example.invalid/a.png) [Unsafe](javascript:alert%281%29)', url: item.url + '#issuecomment-1' }],
+    }
+  })
+  renderWorkspace('/backlog?' + new URLSearchParams({ repo: repository.name, issue: `${repository.name}:issue:#17` }))
+  const activity = await screen.findByRole('region', { name: 'Issue conversation and timeline' })
+  expect(await within(activity).findByText('Verified evidence', { selector: 'strong' })).toBeVisible()
+  expect(within(activity).getByRole('link', { name: 'View comment on GitHub' })).toHaveAttribute('href', item.url + '#issuecomment-1')
+  expect(within(activity).queryByRole('img')).not.toBeInTheDocument()
+  expect(within(activity).queryByRole('link', { name: 'Unsafe' })).not.toBeInTheDocument()
+  expect(request).toHaveBeenCalledWith({ action: 'issue-activity', repositoryId: 25, issue: 17, page: 1 }, expect.any(AbortSignal))
+
+  failure = new WorkspaceRequestError(502, 'GitHub timeline unavailable', scope)
+  fireEvent.click(within(activity).getByRole('button', { name: 'Load more activity' }))
+  expect(await within(activity).findByText(/Showing previously loaded activity/)).toBeVisible()
+  expect(within(activity).getByText('Verified evidence')).toBeVisible()
+  failure = new WorkspaceRequestError(502, 'GitHub access could not be verified')
+  fireEvent.click(within(activity).getByRole('button', { name: 'Retry loading more' }))
+  expect(await within(activity).findByText(/GitHub activity could not be verified/)).toBeVisible()
+  expect(within(activity).queryByText('Verified evidence')).not.toBeInTheDocument()
+  expect(within(activity).queryByRole('link', { name: 'View comment on GitHub' })).not.toBeInTheDocument()
+  expect(within(activity).queryByRole('button', { name: 'Retry loading more' })).not.toBeInTheDocument()
+
+  failure = null
+  fireEvent.click(within(activity).getByRole('button', { name: 'Refresh activity' }))
+  expect(await within(activity).findByText('Verified evidence')).toBeVisible()
+  failure = new WorkspaceRequestError(502, 'GitHub timeline unavailable', 'b'.repeat(43))
+  fireEvent.click(within(activity).getByRole('button', { name: 'Load more activity' }))
+  expect(await within(activity).findByText(/GitHub activity could not be verified/)).toBeVisible()
+  expect(within(activity).queryByText('Verified evidence')).not.toBeInTheDocument()
+
+  failure = null
+  fireEvent.click(within(activity).getByRole('button', { name: 'Refresh activity' }))
+  expect(await within(activity).findByText('Verified evidence')).toBeVisible()
+  failure = new WorkspaceRequestError(404, 'Issue unavailable')
+  fireEvent.click(within(activity).getByRole('button', { name: 'Load more activity' }))
+  expect(await within(activity).findByText(/Issue activity is no longer available/)).toBeVisible()
+  expect(within(activity).queryByText('Verified evidence')).not.toBeInTheDocument()
+})
+
+it('does not request activity for a work item outside the current product scope', async () => {
+  prepareIssueDialog()
+  request.mockResolvedValue({
+    snapshot: {
+      repositories: [{ ...repository, id: 25 }, { ...repository, name: 'reference-team/other', id: 26 }],
+      items: [{
+        id: '#17', title: 'Authorized in a different product', repo: repository.name, kind: 'issue',
+        stage: 'Backlog', priority: 'Medium', author: 'maintainer', owner: 'maintainer', labels: [],
+        check: 'Unavailable', created: asOf, updated: asOf, description: 'Separate product', evidence: [],
+      }],
+      activity: [], warnings: [], asOf,
+    },
+    products: [{ id: 'other', name: 'Other product', archived: false, repositoryIds: [26] }],
+    overrides: {}, needsSync: false,
+  })
+  renderWorkspace('/backlog?' + new URLSearchParams({ product: 'other', issue: `${repository.name}:issue:#17` }))
+  expect(await screen.findByRole('dialog', { name: 'Issue unavailable' })).toBeVisible()
+  expect(screen.queryByText('Authorized in a different product')).not.toBeInTheDocument()
+  expect(request.mock.calls).toEqual([[]])
+})

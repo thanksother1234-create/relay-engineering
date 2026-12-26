@@ -31,3 +31,7 @@ The public product page offers the interactive demo at /demo. Northstar fixtures
 Verification covers a signed-in backlog, repository filtering and health from a GitHub-backed test snapshot, expired authorization, and signed-out routes. Browser coverage includes the product and demo at all six supported widths.
 
 The header filter review uses fictional browser data and disposable signed-in fixtures. It covers keeping an assigned teammate filter active when a product change clears an incompatible repository. Live signed-in smoke verification is part of the release handoff.
+
+## Read-only issue workspace
+
+Phase 1 verification uses a disposable database and synthetic GitHub timeline responses, with fictional data in the public demo. Real GitHub App issue timeline delivery and provider rate-limit behavior remain for authorized release acceptance. See [Enterprise Foundations](enterprise-foundations.md).

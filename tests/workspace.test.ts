@@ -10,7 +10,7 @@ import { demo } from '../src/demo'
 import { GitHubError } from '../server/github'
 import { seal } from '../server/security'
 
-const { github } = vi.hoisted(() => ({ github: { visible: vi.fn(), exchange: vi.fn(), mint: vi.fn(), sync: vi.fn() } }))
+const { github } = vi.hoisted(() => ({ github: { visible: vi.fn(), exchange: vi.fn(), mint: vi.fn(), sync: vi.fn(), timeline: vi.fn() } }))
 const database = new PGlite()
 vi.mock('../server/db', () => {
   const wrap = (connection: Pick<PGlite, 'query'>) => ({
@@ -23,7 +23,7 @@ vi.mock('../server/db', () => {
 })
 vi.mock('../server/github', async importOriginal => ({
   ...await importOriginal<typeof import('../server/github')>(),
-  authorizedRepositories: github.visible, exchange: github.exchange, installationToken: github.mint,
+  authorizedRepositories: github.visible, exchange: github.exchange, installationToken: github.mint, issueTimelinePage: github.timeline,
 }))
 vi.mock('../server/security', async importOriginal => {
   const security = await importOriginal<typeof import('../server/security')>()
@@ -220,4 +220,80 @@ it('isolates failed repository syncs and pauses the workspace when GitHub rate l
   const after = github.sync.mock.calls.length
   expect((await (await request(identity, { action: 'sync' })).json()).synced).toBe(false)
   expect(github.sync).toHaveBeenCalledTimes(after)
+})
+
+it('serves only selected, currently authorized issue activity and denies concurrent disconnects', async () => {
+  await connectFixture('timeline-owner')
+  await connectFixture('timeline-other')
+  github.visible.mockResolvedValue(installed)
+  github.sync.mockResolvedValueOnce({
+    ...demo, items: [{ ...demo.items[0], id: '#17', kind: 'issue' }, { ...demo.items[0], id: '#18', kind: 'pull' }],
+  })
+  const identity = 'timeline-owner:session'
+  expect((await request(identity, { action: 'select', repositoryIds: [100] })).status).toBe(200)
+  const input = { action: 'issue-activity', repositoryId: 100, issue: 17, page: 1 }
+  const source = {
+    issueUrl: 'https://github.com/test/repo-0/issues/17', more: true,
+    data: [
+      { id: 5, event: 'commented', created_at: '2026-12-25T12:00:00Z', user: { login: 'author' }, actor: { login: 'wrong-actor' }, body: '**Evidence**', html_url: 'https://example.invalid/ignored' },
+      { id: 5, event: 'labeled', created_at: '2026-12-25T12:02:00Z', actor: { login: 'maintainer' }, label: { name: 'QA' } },
+      { event: 'commented', created_at: 'unavailable', body: 'Invalid record' },
+    ],
+  }
+  github.timeline.mockClear().mockResolvedValue(source)
+  expect((await request('', input)).status).toBe(401)
+  expect((await request(identity, input, undefined, 'https://outside.invalid')).status).toBe(403)
+  expect((await request(identity, { ...input, page: 21 })).status).toBe(400)
+  expect((await request(identity, { ...input, issue: '#17' })).status).toBe(400)
+  expect((await request(identity, { ...input, repositoryId: 101 })).status).toBe(404)
+  expect((await request(identity, { ...input, issue: 18 })).status).toBe(404)
+  expect((await request('timeline-other:session', input)).status).toBe(404)
+  for (const visible of [new Map(), new Map([[100, { ...manyRepos[0], installation: 99 }]])]) {
+    github.visible.mockResolvedValueOnce(visible)
+    const denied = await request(identity, input)
+    expect(denied.status).toBe(404)
+    expect(await denied.json()).not.toHaveProperty('activityScope')
+  }
+  github.visible.mockRejectedValueOnce(new GitHubError(503, false))
+  const verificationError = await request(identity, input)
+  expect(verificationError.status).toBe(502)
+  expect(await verificationError.json()).not.toHaveProperty('activityScope')
+  const timeout = new DOMException('Fixture authorization deadline', 'TimeoutError')
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(AbortSignal.abort(timeout))
+  github.visible.mockImplementationOnce(async (_, signal: AbortSignal) => signal.throwIfAborted())
+  try {
+    const verificationTimeout = await request(identity, input)
+    expect(verificationTimeout.status).toBe(502)
+    expect(await verificationTimeout.json()).toEqual({ error: 'GitHub access could not be verified. Try again.' })
+  } finally { deadline.mockRestore() }
+  expect(github.timeline).not.toHaveBeenCalled()
+
+  const response = await request(identity, { ...input, installationId: 999 })
+  expect(response.status).toBe(200)
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+  const authorizedPage = await response.json()
+  expect(authorizedPage).toMatchObject({
+    entries: [
+      { id: 'comment:5', kind: 'comment', author: 'author', text: '**Evidence**', url: source.issueUrl + '#issuecomment-5' },
+      { id: 'event:5', kind: 'event', author: 'maintainer', text: 'Labeled · QA', url: source.issueUrl },
+    ], nextPage: 2, limited: false, activityScope: expect.stringMatching(/^[\w-]{43}$/),
+  })
+  expect(github.timeline).toHaveBeenCalledWith(manyRepos[0], 17, 1, 'token-timeline-owner', expect.any(AbortSignal))
+  expect(await (await request(identity, { ...input, page: 20 })).json()).toMatchObject({ nextPage: null, limited: true })
+  for (const [error, status] of [[new GitHubError(403, true), 429], [new GitHubError(503, false), 502]] as const) {
+    github.timeline.mockRejectedValueOnce(error)
+    const unavailableSource = await request(identity, input)
+    expect(unavailableSource.status).toBe(status)
+    expect(await unavailableSource.json()).toMatchObject({ code: 'verified-timeline-unavailable', activityScope: authorizedPage.activityScope })
+  }
+  github.timeline.mockRejectedValueOnce(new GitHubError(403, false))
+  expect((await request(identity, input)).status).toBe(404)
+
+  github.timeline.mockImplementationOnce(async () => {
+    expect((await request(identity, { action: 'disconnect' })).status).toBe(200)
+    throw new GitHubError(503, false)
+  })
+  const disconnected = await request(identity, input)
+  expect(disconnected.status).toBe(409)
+  expect(await disconnected.json()).toEqual({ error: 'The GitHub connection changed. Reload the workspace.' })
 })
