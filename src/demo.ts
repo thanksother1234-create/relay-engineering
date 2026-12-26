@@ -45,7 +45,8 @@ const items: Work[] = seeded.flatMap(([id, title, stage, priority, index, check,
   const description = id === 'PLAT-142'
     ? 'Intermittent retries are blocking settlement verification.\n\n## Verification\n\n- [ ] Reproduce the retry against the **staging** service.\n- [ ] Confirm that replaying the request preserves the `settlement_id`.\n\nRecord the outcome before closing the issue.'
     : `${title}. Coordinate verification with the ${repo} maintainers and record the outcome before closing this work item.`
-  const issue: Work = { id, title, repo, kind: 'issue', stage, priority, owner, author: owner, check, labels: [labels[index]], created, updated, linked: linked ? `#${318 - i}` : undefined, description, evidence, attribution: agent && `Explicit demo agent assignment · ${agent}`, handoff: agent && (stage === 'Blocked' ? 'Escalated to infrastructure owner' : 'Maintainer review checkpoint'), approved: agent ? stage === 'Merged' : undefined }
+  const teammateLabels: Record<string, string[]> = { 'PLAT-142': ['agent-owner:demo-guide'], 'RISK-87': ['agent-owner:demo-review'], 'INFRA-64': ['agent-owner:demo-guide', 'agent-owner:demo-review'] };
+  const issue: Work = { id, title, repo, kind: 'issue', stage, priority, owner, author: owner, check, labels: [labels[index], ...(teammateLabels[id] ?? [])], created, updated, linked: linked ? `#${318 - i}` : undefined, description, evidence, attribution: agent && `Explicit demo agent assignment · ${agent}`, handoff: agent && (stage === 'Blocked' ? 'Escalated to infrastructure owner' : 'Maintainer review checkpoint'), approved: agent ? stage === 'Merged' : undefined }
   if (!linked) return [issue]
   const isMerged = stage === 'Merged' || stage === 'Deployed'
   const workflow: Work['workflow'] = id === 'RISK-87' ? { label: 'status:qa-in-progress', source: 'label', reviewer: 'Samira Patel', detail: 'Fictional QA review in progress.' } : undefined

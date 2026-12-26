@@ -58,6 +58,9 @@ beforeAll(async () => {
   vi.stubEnv('GITHUB_APP_SLUG', 'relay-test')
   vi.stubEnv('GITHUB_TOKEN_ENCRYPTION_KEY', Buffer.alloc(32, 11).toString('base64'))
   await database.exec(await readFile(new URL('../server/schema.sql', import.meta.url), 'utf8'))
+  await database.exec(`CREATE ROLE workspace_fixture_runtime LOGIN;
+    GRANT USAGE ON SCHEMA public TO workspace_fixture_runtime;
+    SELECT set_config('relay.product_runtime_role', 'workspace_fixture_runtime', false);`)
   await database.exec(await readFile(new URL('../server/migrations/001-products.sql', import.meta.url), 'utf8'))
   github.visible.mockResolvedValue(new Map([[repo.id, repo]]))
   github.exchange.mockResolvedValue({ token: 'short-lived-test-token', expires: new Date(Date.now() + 60_000), userId: 42 })

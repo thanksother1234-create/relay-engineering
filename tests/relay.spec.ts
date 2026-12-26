@@ -1,5 +1,33 @@
 import { expect, test } from '@playwright/test'
 
+for (const width of [320, 1440]) {
+  test(`teammate filters and ownership evidence at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 })
+    await page.goto('/demo/backlog?product=customer-experience&repo=platform-api')
+    const filter = page.getByRole('combobox', { name: 'Assigned teammate' })
+    await filter.focus()
+    await expect(filter).toBeFocused()
+    await filter.selectOption('demo-guide')
+    await expect(page).toHaveURL(/product=customer-experience.*repo=platform-api.*teammate=demo-guide/)
+    const row = page.getByRole('row').filter({ hasText: 'PLAT-142' })
+    await expect(row.getByRole('cell', { name: /Maya Chen/ })).toBeVisible()
+    await expect(row.getByText('Lumen', { exact: true })).toBeVisible()
+    await row.getByRole('button').click()
+    const drawer = page.getByRole('dialog')
+    await expect(drawer.getByText('GitHub label · agent-owner:demo-guide', { exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(drawer).toHaveCount(0)
+    await page.goto('/demo/board?teammate=conflict')
+    await expect(page.getByRole('button', { name: /INFRA-64.*Conflicting teammate labels/ }).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: /PLAT-142/ })).toHaveCount(0)
+    await page.goto('/demo/agents')
+    await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Source activity timeline' })).toBeVisible()
+    await expect(page.getByText('Switchboard', { exact: true })).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}
+
 for (const width of [320, 390, 768, 1024, 1440, 1920]) {
   test(`dashboard, issue table and board fit ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
@@ -160,12 +188,15 @@ test('QA workflow columns, evidence and counts follow the selected product', asy
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/demo/board?product=risk-platform')
   await expect(page.getByText('1 in QA in this view')).toBeVisible()
+  await page.getByRole('combobox', { name: 'Assigned teammate' }).selectOption('demo-review')
+  await expect(page.getByRole('status').filter({ hasText: /1 in QA/ })).toBeVisible()
   await page.getByRole('combobox', { name: 'Board stage' }).selectOption('QA in progress')
-  await page.getByRole('button', { name: /#317.*Samira Patel/ }).click()
+  await page.getByRole('button', { name: /#317.*Samira Patel.*Quill/ }).click()
   const detail = page.getByRole('dialog')
   await expect(detail.getByRole('heading', { name: 'QA and release workflow' })).toBeVisible()
   await expect(detail.getByText('GitHub label · status:qa-in-progress')).toBeVisible()
   await expect(detail.getByText('Reviewer · Samira Patel')).toBeVisible()
+  await expect(detail.getByText('GitHub label · agent-owner:demo-review')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.getByRole('navigation').getByRole('link', { name: 'Quality & governance' }).click()
   await expect(page.getByRole('button', { name: /#317.*Samira Patel/ })).toBeVisible()
