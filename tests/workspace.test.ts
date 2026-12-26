@@ -221,3 +221,18 @@ it('isolates failed repository syncs and pauses the workspace when GitHub rate l
   expect((await (await request(identity, { action: 'sync' })).json()).synced).toBe(false)
   expect(github.sync).toHaveBeenCalledTimes(after)
 })
+
+it('does not expose cached release readiness after repository evidence is due', async () => {
+  await connectFixture('qa-evidence')
+  github.visible.mockResolvedValue(installed)
+  const identity = 'qa-evidence:session'
+  const work = {
+    ...demo.items[0], kind: 'pull', stage: 'Ready for release',
+    workflow: { label: 'status:ready-for-release', source: 'signoff', detail: 'Current fixture approvals' },
+  }
+  github.sync.mockResolvedValueOnce({ ...demo, items: [work], asOf: new Date().toISOString() })
+  expect((await request(identity, { action: 'select', repositoryIds: [100] })).status).toBe(200)
+  expect((await (await request(identity)).json()).snapshot.items[0].stage).toBe('Ready for release')
+  await database.query("UPDATE relay_repository SET synchronized_at=now()-interval '31 minutes' WHERE user_id='qa-evidence'")
+  expect((await (await request(identity)).json()).snapshot.items[0]).toMatchObject({ stage: 'In review', workflow: { source: 'unverified' } })
+})

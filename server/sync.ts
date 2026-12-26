@@ -1,5 +1,6 @@
 import { day, type Check, type Evidence, type Snapshot, type Stage, type Work } from '../src/domain.js'
 import { GitHubError, paginate as paginateGitHub, type AuthorizedRepository } from './github.js'
+import { workflowStage, type ReviewObservation } from './workflow.js'
 
 interface User { login: string; type?: string }
 interface Issue {
@@ -9,9 +10,8 @@ interface Issue {
 }
 interface Pull extends Issue {
   draft: boolean; merged_at: string | null; merge_commit_sha: string | null
-  head: { sha: string }; base: { ref: string }; requested_reviewers?: User[]
+  head: { sha: string }; base: { ref: string; sha?: string }; requested_reviewers?: User[]
 }
-interface Review { user: User | null; state: string; submitted_at?: string; html_url: string }
 interface CheckRun { name: string; conclusion: string | null; started_at?: string; completed_at?: string; html_url?: string }
 interface Deployment { id: number; sha: string; environment: string; production_environment?: boolean; created_at: string }
 interface DeployStatus { state: string; created_at: string; target_url?: string }
@@ -69,7 +69,7 @@ export async function synchronize(repo: AuthorizedRepository, token: string, pre
     const work = base(issue, repo.full_name, 'issue')
     if (issue.state !== 'open') { existing.delete(`issue:${work.id}`); continue }
     if (work.stage !== 'Blocked' && matches(work.labels, 'in progress')) work.stage = 'In progress'
-    existing.set(`issue:${work.id}`, work)
+    existing.set(`issue:${work.id}`, { ...work, ...workflowStage(work.labels, work.stage) })
   }
   // Revisit open PRs even when their updated_at does not move with reviews or checks.
   const openPulls = await paginate(path + '/pulls?state=open', token, (value: Pull[]) => value)
@@ -86,7 +86,7 @@ export async function synchronize(repo: AuthorizedRepository, token: string, pre
         branchRules.set(raw.base.ref, policy)
       }
       const [reviews, checks, rules] = await Promise.all([
-        optional('Review history', warnings, paginate(`${path}/pulls/${raw.number}/reviews`, token, (value: Review[]) => value)),
+        optional('Review history', warnings, paginate(`${path}/pulls/${raw.number}/reviews`, token, (value: ReviewObservation[]) => value)),
         optional('CI check evidence', warnings, paginate(`${path}/commits/${raw.head.sha}/check-runs?filter=latest`, token, (value: { check_runs: CheckRun[] }) => value.check_runs)),
         policy,
       ])
@@ -99,7 +99,14 @@ export async function synchronize(repo: AuthorizedRepository, token: string, pre
       const approved = approvals > 0
       const requiredReviews = Math.max(0, ...rules.filter(rule => rule.type === 'pull_request').map(rule => rule.parameters?.required_approving_review_count || 0))
       const reviewGap = requiredReviews > approvals ? `Observed ${approvals} of ${requiredReviews} approvals required by branch rules` : undefined
-      let stage: Stage = work.stage === 'Blocked' ? 'Blocked' : raw.draft ? 'In progress' : [...decisions.values()].includes('CHANGES_REQUESTED') ? 'Changes requested' : 'In review'
+      const openChanges = [...decisions.values()].includes('CHANGES_REQUESTED')
+      const fallback: Stage = work.stage === 'Blocked' ? 'Blocked' : raw.draft ? 'In progress' : openChanges ? 'Changes requested' : 'In review'
+      const requested = raw.requested_reviewers?.slice(0, 3).map(reviewer => reviewer.login).join(', ') || undefined
+      const phase = workflowStage(work.labels, fallback, {
+        head: raw.head.sha, base: raw.base.sha, author: raw.user?.login, reviews: observed, reviewer: requested,
+        canRelease: !raw.draft && !openChanges && work.stage !== 'Blocked' && !reviewGap && check === 'Passed',
+      })
+      let stage = phase.stage
       const deployEvents: Evidence[] = []
       if (raw.merged_at) {
         stage = 'Merged'
@@ -110,7 +117,7 @@ export async function synchronize(repo: AuthorizedRepository, token: string, pre
           if (latest) deployEvents.push({ title: `Deployment · ${latest.state}`, at: latest.created_at, detail: deploy.environment, url: safeLink(latest.target_url) })
         }
       }
-      existing.set(`pull:${work.id}`, { ...work, stage, check, reviewGap, merged: raw.merged_at || undefined, reviewed: observed[0]?.submitted_at,
+      existing.set(`pull:${work.id}`, { ...work, stage, workflow: phase.workflow, check, reviewGap, merged: raw.merged_at || undefined, reviewed: observed[0]?.submitted_at,
         approved: work.attribution && observed.length ? approved : undefined,
         handoff: work.attribution && (stage === 'Blocked' ? 'Explicit blocker label · human follow-up required' : raw.requested_reviewers?.length ? 'Human review requested on GitHub' : undefined),
         evidence: [...work.evidence, ...observed.filter(review => review.submitted_at).map(review => ({ title: `Review · ${review.state.toLowerCase().replaceAll('_', ' ')}`, at: review.submitted_at!, detail: actor(review.user), url: safeLink(review.html_url) })),
