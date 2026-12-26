@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { AttributionHistory, Repository, Snapshot, Work } from '../src/domain.js'
+import type { IssueActivityPage } from '../src/issue-activity-types.js'
 import { pool, transaction } from './db.js'
-import { authorizedRepositories, GitHubError, installationToken, type AuthorizedRepository } from './github.js'
+import { authorizedRepositories, GitHubError, installationToken, issueTimelinePage, type AuthorizedRepository } from './github.js'
+import { issueActivityPageLimit, parseIssueTimeline } from './issue-activity.js'
 import { productId, productInput, readProducts, setProductArchived, writeProduct } from './products.js'
 import { HttpError, seal, sha, unseal } from './security.js'
 import { synchronize } from './sync.js'
@@ -43,8 +45,50 @@ export async function finishGrant(user: string, session: string, state: string) 
 async function access(user: string, signal: AbortSignal = AbortSignal.timeout(syncBudgetMs)) {
   const { rows: [grant] } = await pool().query<Grant>('SELECT grant_id,token_envelope,expires_at FROM relay_connection WHERE user_id=$1', [user])
   if (!grant || grant.expires_at.getTime() <= Date.now()) return null
-  const visible = await authorizedRepositories(unseal(grant.token_envelope, aad(user, grant.grant_id)), signal)
-  return { grant, visible }
+  const token = unseal(grant.token_envelope, aad(user, grant.grant_id))
+  const visible = await authorizedRepositories(token, signal)
+  return { grant, visible, token }
+}
+
+async function issueSelection(client: Pick<PoolClient, 'query'>, user: string, repositoryId: number, issue: number) {
+  const { rows: [row] } = await client.query<{ installation_id: string; generation: string }>(`SELECT installation_id,generation FROM relay_repository
+    WHERE user_id=$1 AND repository_id=$2 AND EXISTS (
+      SELECT FROM jsonb_array_elements(snapshot->'items') item WHERE item->>'kind'='issue' AND item->>'id'=$3
+    )`, [user, repositoryId, `#${issue}`])
+  return row
+}
+
+export async function issueActivity(user: string, repositoryId: unknown, issue: unknown, page: unknown): Promise<IssueActivityPage> {
+  if (!safeId(repositoryId) || !safeId(issue) || !safeId(page) || page > issueActivityPageLimit) {
+    throw new HttpError(400, 'Choose a valid issue and timeline page.')
+  }
+  const unavailable = () => new HttpError(404, 'Issue unavailable in this workspace.')
+  const local = await issueSelection(pool(), user, repositoryId, issue)
+  if (!local) throw unavailable()
+  const timeout = AbortSignal.timeout(22_000)
+  try {
+    const verified = await access(user, timeout)
+    if (!verified) throw new HttpError(401, 'Connect GitHub to continue.')
+    const repo = verified.visible.get(repositoryId)
+    if (!repo || repo.installation !== Number(local.installation_id)) throw unavailable()
+    const source = await issueTimelinePage(repo, issue, page, verified.token, timeout)
+
+    return await transaction(async client => {
+      await lockConnection(client, user, verified.grant, 'share')
+      const current = await issueSelection(client, user, repositoryId, issue)
+      if (!current || current.installation_id !== local.installation_id || current.generation !== local.generation) throw unavailable()
+      return {
+        entries: parseIssueTimeline(source.data, source.issueUrl, page),
+        nextPage: source.more && page < issueActivityPageLimit ? page + 1 : null,
+        limited: source.more && page === issueActivityPageLimit,
+        fetchedAt: new Date().toISOString(),
+      }
+    })
+  } catch (error) {
+    if (error instanceof GitHubError && (error.upstream === 404 || error.upstream === 410 || (error.upstream === 403 && error.status !== 429))) throw unavailable()
+    if (timeout.aborted) throw new HttpError(502, 'GitHub timeline request timed out. Try again.')
+    throw error
+  }
 }
 
 async function selected(user: string, client: Pick<PoolClient, 'query'>) {

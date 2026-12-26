@@ -4,7 +4,7 @@ import { ExternalLink, GitFork as Github, RefreshCw } from 'lucide-react'
 import type { SyncProgress } from './domain'
 import { RepositoryPicker } from './repository-picker'
 
-type Request = <T = unknown>(body?: Record<string, unknown>) => Promise<T>
+type Request = <T = unknown>(body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>
 interface Identity { configured: boolean; ready: boolean; user: string | null; request: Request }
 export class WorkspaceRequestError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
@@ -16,11 +16,11 @@ const IdentityContext = createContext<Identity>({ configured: false, ready: true
 export const useIdentity = () => useContext(IdentityContext)
 function Session({ children }: { children: ReactNode }) {
   const { getToken, isLoaded, userId } = useAuth()
-  const request: Request = async body => {
+  const request: Request = async (body, signal) => {
     const token = await getToken()
     if (!token) throw new Error('Sign in to access the private workspace.')
     const response = await fetch('/api/workspace', {
-      method: body ? 'POST' : 'GET',
+      method: body ? 'POST' : 'GET', signal,
       headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     })
