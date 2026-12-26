@@ -1,7 +1,14 @@
 import type { IssueActivityEntry } from '../src/issue-activity-types.js'
+import { HttpError } from './security.js'
 
 export const issueActivityPageLimit = 20
 const commentLimit = 16_000
+
+export class VerifiedTimelineUnavailable extends HttpError {
+  constructor(status: 429 | 502, readonly activityScope: string) {
+    super(status, status === 429 ? 'GitHub rate limit reached. Retry after it resets.' : 'GitHub activity could not be loaded. Try again.')
+  }
+}
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}

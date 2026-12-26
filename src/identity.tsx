@@ -2,12 +2,13 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { ClerkProvider, SignInButton, UserButton, useAuth } from '@clerk/react'
 import { ExternalLink, GitFork as Github, RefreshCw } from 'lucide-react'
 import type { SyncProgress } from './domain'
+import { verifiedTimelineUnavailable } from './issue-activity-types'
 import { RepositoryPicker } from './repository-picker'
 
 type Request = <T = unknown>(body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>
 interface Identity { configured: boolean; ready: boolean; user: string | null; request: Request }
 export class WorkspaceRequestError extends Error {
-  constructor(readonly status: number, message: string) { super(message) }
+  constructor(readonly status: number, message: string, readonly staleActivityScope?: string) { super(message) }
 }
 const workspaceOrigin = import.meta.env.VITE_RELAY_WORKSPACE_ORIGIN
 const onWorkspaceOrigin = !workspaceOrigin || workspaceOrigin === window.location.origin
@@ -25,7 +26,12 @@ function Session({ children }: { children: ReactNode }) {
       body: body ? JSON.stringify(body) : undefined,
     })
     const value = await response.json()
-    if (!response.ok) throw new WorkspaceRequestError(response.status, value.error || 'The workspace request failed.')
+    if (!response.ok) {
+      const staleActivityScope = body?.action === 'issue-activity' && (response.status === 429 || response.status === 502)
+        && value.code === verifiedTimelineUnavailable && typeof value.activityScope === 'string' && /^[\w-]{43}$/.test(value.activityScope)
+        ? value.activityScope : undefined
+      throw new WorkspaceRequestError(response.status, value.error || 'The workspace request failed.', staleActivityScope)
+    }
     return value
   }
   return <IdentityContext.Provider value={{ configured: true, ready: isLoaded, user: userId || null, request }}>{children}</IdentityContext.Provider>
