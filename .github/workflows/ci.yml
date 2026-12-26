@@ -28,6 +28,8 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - run: npm ci --prefix plugins/relay-readonly --ignore-scripts
+      - run: npm test --prefix plugins/relay-readonly
       - name: Record delivery evidence
         if: always()
         env:
