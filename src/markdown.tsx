@@ -13,6 +13,7 @@ function ExternalLink({ href, title, children }: ComponentProps<'a'>) {
 const components: Components = {
   a: ExternalLink,
   img: ({ alt, src, title }) => <ExternalLink href={src} title={title}>{alt || 'Open attachment'}</ExternalLink>,
+  input: ({ checked }) => <input type="checkbox" aria-label="Task status" checked={Boolean(checked)} disabled readOnly />,
   h1: ({ children }) => <h2>{children}</h2>,
   h2: ({ children }) => <h3>{children}</h3>,
   h3: ({ children }) => <h4>{children}</h4>,

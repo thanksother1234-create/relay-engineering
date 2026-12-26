@@ -51,6 +51,17 @@ export async function paginate<T, P>(path: string, token: string, unpack: (page:
   }
   throw new HttpError(422, 'This GitHub result exceeded the synchronization limit. No partial snapshot was published.')
 }
+
+export async function issueTimelinePage(repo: AuthorizedRepository, issue: number, page: number, token: string, signal: AbortSignal) {
+  const segments = repo.full_name.split('/')
+  if (segments.length !== 2 || segments.some(segment => !/^[A-Za-z0-9_.-]+$/.test(segment) || segment === '.' || segment === '..')) {
+    throw new HttpError(404, 'Issue unavailable in this workspace.')
+  }
+  const path = segments.map(encodeURIComponent).join('/')
+  const result = await github<unknown>(`/repos/${path}/issues/${issue}/timeline?per_page=20&page=${page}`, token, undefined, signal)
+  if (!Array.isArray(result.data)) throw new HttpError(502, 'GitHub returned an unavailable issue timeline.')
+  return { data: result.data as unknown[], more: result.more, issueUrl: `https://github.com/${path}/issues/${issue}` }
+}
 export function authorizeUrl(state: string, challenge: string) {
   const params = new URLSearchParams({ client_id: required('GITHUB_APP_CLIENT_ID'), redirect_uri: origin() + '/api/github-callback', state, code_challenge: challenge, code_challenge_method: 'S256' })
   return oauth + '/authorize?' + params
