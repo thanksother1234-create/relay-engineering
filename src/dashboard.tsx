@@ -6,6 +6,7 @@ import { attention, elapsed, measures, stages, terminal, throughput, type Attrib
 import { Account, ConnectedWorkspace, useIdentity, WorkspaceRequestError } from './identity'
 import { repositoriesInProduct, scopedSnapshot, unassignedScope, type Product, type ProductCommand } from './product-scope'
 import { ProductManagement } from './products'
+import { AssignedTeammate, resolveTeammate, TeammateFilter, TeammateRegistry, TeamRoster, useTeammates } from './teammates'
 
 const MarkdownRenderer = lazy(() => import('./markdown').then(module => ({ default: module.MarkdownContent })))
 
@@ -24,7 +25,7 @@ const primary = [
   ['/pulls', 'Pull requests', GitPullRequest],
 ] as const
 const operations = [
-  ['/agents', 'AI agent activity', Bot],
+  ['/agents', 'Teammate activity', Bot],
   ['/quality', 'Quality & governance', ShieldCheck],
   ['/analytics', 'Analytics', ChartNoAxesCombined],
   ['/activity', 'Activity & deployments', Clock3],
@@ -70,10 +71,10 @@ function WorkDetails({ work, items, open, close, asOf, override, setOverride }: 
     <div className="detail-content"><div className="row"><Badge>{work.stage}</Badge><Badge>{work.priority}</Badge></div><h1>{work.title}</h1>
       <MarkdownContent text={work.description} repository={work.repo} source={work.url} />
       {work.url && <a className="button" href={work.url} target="_blank" rel="noreferrer"><Github size={16} /> View on GitHub <ExternalLink size={14} /></a>}
-      <dl className="detail-grid"><div><dt>Assignee</dt><dd>{work.owner}</dd></div><div><dt>Author</dt><dd>{work.author}</dd></div><div><dt>Updated</dt><dd>{timestamp(work.updated)}</dd></div><div><dt>Latest CI evidence</dt><dd><Badge>{related?.kind === 'pull' ? related.check : work.check}</Badge></dd></div></dl>
+      <dl className="detail-grid"><div><dt>GitHub assignee</dt><dd>{work.owner}</dd></div><div><dt>GitHub author</dt><dd>{work.author}</dd></div><div><dt>Assigned teammate</dt><dd><AssignedTeammate labels={work.labels} details /></dd></div><div><dt>Updated</dt><dd>{timestamp(work.updated)}</dd></div><div><dt>Latest CI evidence</dt><dd><Badge>{related?.kind === 'pull' ? related.check : work.check}</Badge></dd></div></dl>
       <h3>Linked work</h3>{related ? <button className="linked button" onClick={() => open(related)}><GitPullRequest size={16} />{related.id} · {related.title}<ArrowRight size={15} /></button> : <p className="muted">No linked work in this snapshot.</p>}
       <h3>Quality & governance</h3><p className="muted">{attention(work, asOf).join(' · ') || 'No attention rules triggered for this record.'}</p>
-      <h3>Agent attribution</h3><p className="muted">{override?.length ? `Manual categorization · ${override.at(-1)?.note}` : work.attribution || 'Unknown · no explicit attribution evidence'}</p>
+      <h3>AI attribution</h3><p className="muted">{override?.length ? `Manual categorization · ${override.at(-1)?.note}` : work.attribution || 'Unknown · no explicit attribution evidence'}</p>
       {work.handoff && <p>Handoff · {work.handoff}</p>}{work.approved !== undefined && <p>Human approval · {work.approved ? 'Recorded' : 'Awaiting evidence'}</p>}
       <form className="row" onSubmit={async event => { event.preventDefault(); if (!note.trim()) return; setSaving(true); setSaveError(false); try { await setOverride(work, note); setNote('') } catch { setSaveError(true) } finally { setSaving(false) } }}><input aria-label="Manual attribution evidence" placeholder="Add local attribution evidence" maxLength={160} value={note} onChange={event => setNote(event.target.value)} /><button className="button" disabled={!note.trim() || saving}>{saving ? 'Saving…' : 'Save evidence'}</button></form>
       {saveError && <p role="alert" className="muted">Evidence could not be saved. Try again.</p>}
@@ -82,11 +83,12 @@ function WorkDetails({ work, items, open, close, asOf, override, setOverride }: 
   </Modal>
 }
 function Table({ items, open, compact, asOf, backlog }: { items: Work[]; open: (work: Work) => void; compact: boolean; asOf: string; backlog: boolean }) {
-  return items.length ? <div className={`table-wrap ${compact ? 'compact' : ''}`} role={backlog ? 'region' : undefined} aria-label={backlog ? 'Backlog results' : undefined} tabIndex={backlog ? 0 : undefined}><table aria-label={backlog ? 'Backlog work items' : undefined}><thead><tr><th scope="col">Work item</th><th scope="col">Status</th><th scope="col">Priority</th><th scope="col">Assignee</th><th scope="col">Repository</th><th scope="col">Labels</th><th scope="col">Linked work</th><th scope="col">CI</th><th scope="col">Updated</th></tr></thead>
-    <tbody>{items.map(work => <tr key={`${work.repo}-${work.id}`}><td data-label="Work item"><button className="work-link" onClick={() => open(work)}><span className="work-key">{work.id}</span>{work.title}</button></td><td data-label="Status"><Badge>{work.stage}</Badge></td><td data-label="Priority"><Badge>{work.priority}</Badge></td><td data-label="Assignee"><span className="assignee"><span className="avatar mini">{initials(work.owner)}</span>{work.owner}</span></td><td data-label="Repository">{work.repo}</td><td data-label="Labels">{work.labels.join(', ') || '—'}</td><td data-label="Linked work">{work.linked || '—'}</td><td data-label="CI"><Badge>{work.check}</Badge></td><td data-label="Updated"><time title={timestamp(work.updated)}>{elapsed(work.updated, asOf) < 1 ? 'Today' : date(work.updated)}</time></td></tr>)}</tbody>
+  return items.length ? <div className={`table-wrap ${compact ? 'compact' : ''}`} role={backlog ? 'region' : undefined} aria-label={backlog ? 'Backlog results' : undefined} tabIndex={backlog ? 0 : undefined}><table aria-label={backlog ? 'Backlog work items' : undefined}><thead><tr><th scope="col">Work item</th><th scope="col">Status</th><th scope="col">Priority</th><th scope="col">GitHub assignee</th><th scope="col">Assigned teammate</th><th scope="col">Repository</th><th scope="col">Labels</th><th scope="col">Linked work</th><th scope="col">CI</th><th scope="col">Updated</th></tr></thead>
+    <tbody>{items.map(work => <tr key={`${work.repo}-${work.id}`}><td data-label="Work item"><button className="work-link" onClick={() => open(work)}><span className="work-key">{work.id}</span>{work.title}</button></td><td data-label="Status"><Badge>{work.stage}</Badge></td><td data-label="Priority"><Badge>{work.priority}</Badge></td><td data-label="GitHub assignee"><span className="assignee"><span className="avatar mini">{initials(work.owner)}</span>{work.owner}</span></td><td data-label="Assigned teammate"><AssignedTeammate labels={work.labels} /></td><td data-label="Repository">{work.repo}</td><td data-label="Labels">{work.labels.join(', ') || '—'}</td><td data-label="Linked work">{work.linked || '—'}</td><td data-label="CI"><Badge>{work.check}</Badge></td><td data-label="Updated"><time title={timestamp(work.updated)}>{elapsed(work.updated, asOf) < 1 ? 'Today' : date(work.updated)}</time></td></tr>)}</tbody>
   </table></div> : <Empty title="No matching work" detail="Try a different query or clear the filters." />
 }
 function WorkList({ items, open, asOf, backlog }: { items: Work[]; open: (work: Work) => void; asOf: string; backlog: boolean }) {
+  const { team } = useTeammates()
   const [params, setParams] = useSearchParams()
   const change = (key: string, value: string) => setParams(previous => {
     const next = new URLSearchParams(previous)
@@ -100,7 +102,8 @@ function WorkList({ items, open, asOf, backlog }: { items: Work[]; open: (work: 
     && (!selected('priority') || work.priority === selected('priority'))
     && (!selected('label') || work.labels.includes(selected('label')))
     && (!selected('author') || work.author === selected('author'))
-    && (!selected('ci') || work.check === selected('ci')))
+    && (!selected('ci') || work.check === selected('ci'))
+    && (!selected('teammate') || resolveTeammate(work.labels, team).id === selected('teammate')))
   const sort = selected('sort')
   filtered.sort((a, b) => sort === 'oldest' ? a.updated.localeCompare(b.updated) : sort === 'priority' ? ['Critical', 'High', 'Medium', 'Low', 'Unspecified'].indexOf(a.priority) - ['Critical', 'High', 'Medium', 'Low', 'Unspecified'].indexOf(b.priority) : b.updated.localeCompare(a.updated))
   const count = Math.max(1, Math.ceil(filtered.length / 8))
@@ -121,6 +124,7 @@ function WorkList({ items, open, asOf, backlog }: { items: Work[]; open: (work: 
           {values.map(value => <option key={value}>{value}</option>)}
         </select>
       </label>)}
+      <TeammateFilter value={selected('teammate')} change={value => change('teammate', value)} />
       <label className="work-filter"><span hidden={!backlog}>Sort</span><select aria-label="Sort issues" value={sort} onChange={event => change('sort', event.target.value)}><option value="">Recently updated</option><option value="oldest">Oldest update</option><option value="priority">Highest priority</option></select></label>
       <button className="button" aria-pressed={selected('density') === 'compact'} onClick={() => change('density', selected('density') ? '' : 'compact')}><List size={15} /> Compact</button>
     </div>
@@ -129,18 +133,26 @@ function WorkList({ items, open, asOf, backlog }: { items: Work[]; open: (work: 
   </section>
 }
 function Board({ items, open }: { items: Work[]; open: (work: Work) => void }) {
+  const { team } = useTeammates()
+  const [params, setParams] = useSearchParams()
+  const assigned = params.get('teammate') || ''
   const [column, setColumn] = useState('All stages')
   const [query, setQuery] = useState('')
   const [priority, setPriority] = useState('')
   const [author, setAuthor] = useState('')
   const [label, setLabel] = useState('')
-  const filtered = items.filter(item => `${item.id} ${item.title}`.toLowerCase().includes(query.toLowerCase()) && (!priority || item.priority === priority) && (!author || item.author === author) && (!label || item.labels.includes(label)))
+  const filtered = items.filter(item => `${item.id} ${item.title}`.toLowerCase().includes(query.toLowerCase()) && (!priority || item.priority === priority) && (!author || item.author === author) && (!label || item.labels.includes(label)) && (!assigned || resolveTeammate(item.labels, team).id === assigned))
   return <><div className="filters board-filters"><label className="search-field"><Search size={16} /><input aria-label="Search board" placeholder="Search board" value={query} onChange={event => setQuery(event.target.value)} /></label>
     <select aria-label="Board stage" value={column} onChange={event => setColumn(event.target.value)}><option>All stages</option>{stages.map(stage => <option key={stage}>{stage}</option>)}</select>
     {([[priority, setPriority, 'Priority', ['Critical', 'High', 'Medium', 'Low', 'Unspecified']], [author, setAuthor, 'Author', [...new Set(items.map(item => item.author))]], [label, setLabel, 'Label', [...new Set(items.flatMap(item => item.labels))]]] as const).map(([value, setValue, title, options]) => <select key={title} aria-label={`Board ${title.toLowerCase()}`} value={value} onChange={event => setValue(event.target.value)}><option value="">All {title.toLowerCase()}</option>{options.map(option => <option key={option}>{option}</option>)}</select>)}
+    <TeammateFilter value={assigned} change={value => setParams(previous => {
+      const next = new URLSearchParams(previous)
+      if (value) next.set('teammate', value); else next.delete('teammate')
+      return next
+    }, { replace: true })} />
     <span className="muted">Read-only workflow view</span></div><div className="board" tabIndex={0} aria-label="Delivery board">{stages.filter(stage => column === 'All stages' || stage === column).map(stage => {
     const cards = filtered.filter(item => item.stage === stage)
-    return <section className="board-column" key={stage}><header><Badge>{stage}</Badge><span>{cards.length}</span></header>{cards.length ? cards.map(work => <button className="board-card" key={`${work.repo}-${work.id}`} onClick={() => open(work)}><span className="row board-key">{work.kind === 'pull' ? <GitPullRequest size={14} /> : <CircleDot size={14} />}{work.id}<span className="spacer" /><Badge>{work.priority}</Badge></span><strong>{work.title}</strong><span className="muted">{work.repo}{work.linked ? ` · ${work.linked}` : ''}</span><span className="row card-bottom"><span className="avatar mini" title={work.owner}>{initials(work.owner)}</span><span className="spacer" /><Badge>{work.check}</Badge></span></button>) : <p className="column-empty">No work items</p>}</section>
+    return <section className="board-column" key={stage}><header><Badge>{stage}</Badge><span>{cards.length}</span></header>{cards.length ? cards.map(work => <button className="board-card" key={`${work.repo}-${work.id}`} onClick={() => open(work)}><span className="row board-key">{work.kind === 'pull' ? <GitPullRequest size={14} /> : <CircleDot size={14} />}{work.id}<span className="spacer" /><Badge>{work.priority}</Badge></span><strong>{work.title}</strong><span className="muted">{work.repo}{work.linked ? ` · ${work.linked}` : ''}</span><span className="row card-bottom"><span className="board-assignee">GitHub assignee · {work.owner}</span><span className="spacer" /><Badge>{work.check}</Badge></span><span className="board-assignee">Assigned teammate</span><AssignedTeammate labels={work.labels} /></button>) : <p className="column-empty">No work items</p>}</section>
   })}</div></>
 }
 
@@ -193,10 +205,10 @@ function Analytics({ items, asOf, days }: { items: Work[]; asOf: string; days: n
   })}</tbody></table></div></section></>
 }
 function Operations({ items, asOf, open, agent, overrides }: { items: Work[]; asOf: string; open: (work: Work) => void; agent: boolean; overrides: AttributionHistory }) {
-  const visible = items.filter(work => agent ? work.attribution || overrides[workKey(work)] : attention(work, asOf).length)
-  return <><div className="notice">{agent ? <Bot size={18} /> : <ShieldCheck size={18} />}<span>{agent ? 'Attribution requires explicit author, label, metadata or manual evidence. Unattributed records remain unknown.' : 'Rules flag blockers, failed checks, requested changes, inactivity and missing deployment evidence. Passing CI is one input to human review.'}</span></div>
-    <section className="panel"><div className="panel-head"><div><h2>{agent ? 'Attributed work' : 'Review queue'}</h2><p>{visible.length} matching work items</p></div></div>{visible.length ? visible.map(work => <button key={workKey(work)} className="attention-row" onClick={() => open(work)}><span className={`event-icon ${agent ? '' : 'alert'}`}>{agent ? <Bot size={17} /> : <CircleAlert size={17} />}</span><span><strong>{work.title}</strong><small>{work.id} · {work.repo} · {agent ? (overrides[workKey(work)]?.at(-1)?.note || work.attribution) : attention(work, asOf).join(' · ')}</small></span><Badge>{work.stage}</Badge><ChevronRight size={16} /></button>) : <Empty title="No matching work" detail="Matching evidence and new activity will appear here." />}</section>
-    {agent && <section className="panel attention"><div className="panel-head"><div><h2>Agent activity timeline</h2><p>Source observations for explicitly attributed work</p></div></div><Timeline entries={visible.flatMap(work => work.evidence.map(event => ({ ...event, detail: `${work.id} · ${event.detail}` }))).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 16)} /></section>}</>
+  const visible = items.filter(work => agent ? work.attribution || overrides[workKey(work)] || work.labels.some(label => label.startsWith('agent-owner:')) : attention(work, asOf).length)
+  return <><div className="notice">{agent ? <Bot size={18} /> : <ShieldCheck size={18} />}<span>{agent ? 'Current ownership comes from GitHub teammate labels. AI attribution and activity are shown separately with their source evidence.' : 'Rules flag blockers, failed checks, requested changes, inactivity and missing deployment evidence. Passing CI is one input to human review.'}</span></div>
+    <section className="panel"><div className="panel-head"><div><h2>{agent ? 'Assignments and attributed work' : 'Review queue'}</h2><p>{visible.length} matching work items</p></div></div>{visible.length ? visible.map(work => <button key={workKey(work)} className="attention-row" onClick={() => open(work)}><span className={`event-icon ${agent ? '' : 'alert'}`}>{agent ? <Bot size={17} /> : <CircleAlert size={17} />}</span><span><strong>{work.title}</strong><small>{work.id} · {work.repo}</small>{agent ? <><AssignedTeammate labels={work.labels} /><small>AI attribution · {overrides[workKey(work)]?.at(-1)?.note || work.attribution || 'Unknown'}</small></> : <small>{attention(work, asOf).join(' · ')}</small>}</span><Badge>{work.stage}</Badge><ChevronRight size={16} /></button>) : <Empty title="No matching work" detail="Matching evidence and new activity will appear here." />}</section>
+    {agent && <section className="panel attention"><div className="panel-head"><div><h2>Source activity timeline</h2><p>Recorded source events for the work items above</p></div></div><Timeline entries={visible.flatMap(work => work.evidence.map(event => ({ ...event, detail: `${work.id} · ${event.detail}` }))).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 16)} /></section>}</>
 }
 const workKey = (work: Work) => `${work.repo}:${work.kind}:${work.id}`
 const headings: Record<string, [string, string]> = {
@@ -206,7 +218,7 @@ const headings: Record<string, [string, string]> = {
   '/backlog': ['Backlog', 'Search, prioritize and review engineering work across repositories.'],
   '/board': ['Delivery board', 'Follow issues and pull requests from backlog to deployment.'],
   '/pulls': ['Pull requests', 'Review change status, linked issues and verification evidence.'],
-  '/agents': ['AI agent activity', 'Monitor attributed work, handoffs and human checkpoints.'],
+  '/agents': ['Teammate activity', 'See named AI teammates, current assignments, and source evidence.'],
   '/quality': ['Quality & governance', 'Inspect delivery risks and the source evidence behind each rule.'],
   '/analytics': ['Analytics', 'Measure delivery and review performance from observed events.'],
   '/activity': ['Activity & deployments', 'Follow source events across repositories in chronological order.'],
@@ -220,7 +232,13 @@ const tour = [
   ['Audit delivery risks', '/quality', 'Open a flagged issue or pull request to see which rules fired and why.'],
 ]
 
-export default function Dashboard({ demoSnapshot, demoProducts }: { demoSnapshot?: Snapshot; demoProducts?: Product[] }) {
+interface DashboardProps { demoSnapshot?: Snapshot; demoProducts?: Product[] }
+export default function Dashboard(props: DashboardProps) {
+  const { user } = useIdentity()
+  return <TeammateRegistry user={user} demo={Boolean(props.demoSnapshot)} key={props.demoSnapshot ? 'demo' : user ?? ''}><WorkspaceDashboard {...props} /></TeammateRegistry>
+}
+
+function WorkspaceDashboard({ demoSnapshot, demoProducts }: DashboardProps) {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -388,6 +406,7 @@ export default function Dashboard({ demoSnapshot, demoProducts }: { demoSnapshot
         {showData && (active === '/backlog' || active === '/pulls') && <WorkList items={items.filter(work => work.kind === (active === '/backlog' ? 'issue' : 'pull'))} open={openWork} asOf={snapshot.asOf} backlog={active === '/backlog'} />}
         {showData && active === '/board' && <Board items={items} open={openWork} />}
         {showData && active === '/analytics' && <Analytics items={items} asOf={snapshot.asOf} days={days} />}
+        {workspaceSnapshot && active === '/agents' && <TeamRoster />}
         {showData && (active === '/quality' || active === '/agents') && <Operations items={items} asOf={snapshot.asOf} open={openWork} agent={active === '/agents'} overrides={overrides} />}
         {showData && active === '/activity' && <section className="panel"><div className="panel-head"><div><h2>Source activity</h2><p>Commit, issue, review, check and deployment observations</p></div></div><Timeline entries={snapshot.activity.slice(0, 35)} /></section>}
         {workspaceSnapshot && active === '/products' && <ProductManagement products={products} repositories={workspaceSnapshot.repositories} change={changeProduct} overview={productOverview} demo={isDemo} />}

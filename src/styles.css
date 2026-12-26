@@ -307,6 +307,22 @@ dialog.drawer { margin: 0 0 0 auto; width: min(520px, 100%); height: 100dvh; max
 .workspace-empty { padding: 22px; display: grid; justify-items: start; gap: 10px }
 .workspace-empty p, .workspace-loading { color: var(--muted) }
 .workspace-loading { padding: 24px }
+.teammate-assignment { display: grid; gap: 4px; overflow-wrap: anywhere }
+.teammate-assignment small, .team-roster small, .board-assignee { color: var(--muted) }
+.teammate-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0 }
+.avatar.mini.teammate-avatar { width: 24px; height: 24px; flex: 0 0 24px; overflow: hidden }
+.teammate-avatar img { display: block; width: 100%; height: 100%; object-fit: contain }
+.board-assignee { font-size: 10px }
+.teammate-filter { display: grid; min-width: 0; gap: 3px }
+.teammate-filter select { max-width: 100% }
+.team-roster { padding: 16px; margin-bottom: 14px }
+.team-roster h2 { margin: 0 }
+.team-roster ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 12px; list-style: none; padding: 0; margin: 12px 0 0 }
+.team-roster li { display: grid; align-content: start; gap: 3px; overflow-wrap: anywhere }
+.team-roster details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px }
+.team-roster summary { cursor: pointer; padding-block: 7px }
+.team-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); align-items: end; gap: 12px; padding-top: 8px }
+.team-form .scope-field { min-width: 0 }
 .product-page { min-height: 100dvh; background: var(--page); color: var(--ink) }
 .product-header, .product-main { max-width: 1176px; margin-inline: auto; padding-inline: clamp(16px, 5vw, 54px) }
 .product-header { min-height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 16px }
